@@ -3,11 +3,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'ai_memory_service.dart';
 import 'learning_progress_service.dart';
 import 'localization_service.dart';
+import 'cloud_ai_service.dart';
 import '../ble/ble_controller.dart';
 
 /// Types of AI suggestions
@@ -132,10 +132,6 @@ class AIPersonalizationService extends ChangeNotifier {
   factory AIPersonalizationService() => _instance;
   AIPersonalizationService._internal();
 
-  // OpenAI API configuration (injected at runtime, not hard-coded)
-  static String? _apiKey;
-  static const String _apiUrl = 'https://api.openai.com/v1/chat/completions';
-
   // Current suggestions per page
   final Map<String, List<AISuggestion>> _pageSuggestions = {};
 
@@ -168,12 +164,7 @@ class AIPersonalizationService extends ChangeNotifier {
   int _consecutiveWrongAnswers = 0;
 
   /// Initialize the service
-  ///
-  /// [openAIApiKey] must be provided from a secure source (for example,
-  /// from environment variables, remote config, or platform-specific
-  /// configuration). It is intentionally not stored in source control.
-  void initialize({required String openAIApiKey}) {
-    _apiKey = openAIApiKey;
+  void initialize() {
     // Listen to BLE status changes for sensor feedback
     BleController.I.statusStream.listen((status) {
       if (status == AppBleStatus.connected) {
@@ -477,34 +468,17 @@ class AIPersonalizationService extends ChangeNotifier {
     final systemPrompt = _getSystemPromptForPage(page);
 
     try {
-      if (_apiKey == null || _apiKey!.isEmpty) {
-        throw Exception('OpenAI API key is not configured.');
-      }
-
-      final response = await http.post(
-        Uri.parse(_apiUrl),
-        headers: {
-          'Authorization': 'Bearer $_apiKey',
-          'Content-Type': 'application/json',
+      final aiRes = await CloudAIService().chat(
+        messages: [
+          {'role': 'system', 'content': systemPrompt},
+          {'role': 'user', 'content': contextString},
+        ],
+        context: {
+          'type': 'personalization_suggestions',
+          'page': page,
         },
-        body: jsonEncode({
-          'model': 'gpt-4o',
-          'messages': [
-            {'role': 'system', 'content': systemPrompt},
-            {'role': 'user', 'content': contextString},
-          ],
-          'temperature': 0.7,
-          'max_tokens': 500,
-        }),
       );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final content = data['choices'][0]['message']['content'] as String;
-        return _parseSuggestionsFromResponse(content, page);
-      } else {
-        throw Exception('API error: ${response.statusCode}');
-      }
+      return _parseSuggestionsFromResponse(aiRes.content, page);
     } catch (e) {
       debugPrint('AI suggestion error: $e');
       rethrow;
@@ -546,27 +520,17 @@ Respond with ONLY a JSON object:
 ''';
 
     try {
-      final response = await http.post(
-        Uri.parse(_apiUrl),
-        headers: {
-          'Authorization': 'Bearer $_apiKey',
-          'Content-Type': 'application/json',
+      final aiRes = await CloudAIService().chat(
+        messages: [
+          {'role': 'system', 'content': systemPrompt},
+        ],
+        context: {
+          'type': 'exercise_hint',
+          'exerciseId': exerciseId,
+          'exerciseType': exerciseType,
         },
-        body: jsonEncode({
-          'model': 'gpt-4o',
-          'messages': [
-            {'role': 'system', 'content': systemPrompt},
-          ],
-          'temperature': 0.7,
-          'max_tokens': 150,
-        }),
       );
-
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final content = data['choices'][0]['message']['content'] as String;
-        return _parseExerciseHint(content, exerciseId);
-      }
+      return _parseExerciseHint(aiRes.content, exerciseId);
     } catch (e) {
       debugPrint('Exercise hint error: $e');
     }

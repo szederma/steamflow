@@ -1,12 +1,11 @@
 // lib/services/proactive_tip_service.dart
 // Generates contextual AI tips based on user state, page, device, and learning progress
 import 'dart:async';
-import 'dart:convert';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'ai_memory_service.dart';
 import 'learning_progress_service.dart';
 import 'localization_service.dart';
+import 'cloud_ai_service.dart';
 
 /// Types of proactive tips
 enum TipType {
@@ -81,10 +80,6 @@ class ProactiveTipService extends ChangeNotifier {
   factory ProactiveTipService() => _instance;
   ProactiveTipService._internal();
 
-  // OpenAI API configuration (injected at runtime, not hard-coded)
-  static String? _apiKey;
-  static const String _apiUrl = 'https://api.openai.com/v1/chat/completions';
-
   // Current tip to display
   ProactiveTip? _currentTip;
   ProactiveTip? get currentTip => _currentTip;
@@ -103,14 +98,7 @@ class ProactiveTipService extends ChangeNotifier {
   static const Duration _minTimeBetweenTips = Duration(seconds: 30);
 
   /// Initialize the service
-  ///
-  /// [openAIApiKey] must be provided from a secure source (for example,
-  /// from environment variables, remote config, or platform-specific
-  /// configuration). It is intentionally not stored in source control.
-  void initialize({required String openAIApiKey}) {
-    _apiKey = openAIApiKey;
-    // Service initialized
-  }
+  void initialize() {}
 
   /// Record user activity (resets inactivity timer)
   void recordActivity() {
@@ -336,46 +324,34 @@ class ProactiveTipService extends ChangeNotifier {
     if (context.currentExercise == null) return null;
 
     try {
-      if (_apiKey == null || _apiKey!.isEmpty) {
-        throw Exception('OpenAI API key is not configured.');
-      }
-
-      final response = await http.post(
-        Uri.parse(_apiUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $_apiKey',
-        },
-        body: jsonEncode({
-          'model': 'gpt-4o',
-          'messages': [
-            {
-              'role': 'system',
-              'content': '''You are Dóri, a helpful music education assistant. 
+      final aiRes = await CloudAIService().chat(
+        messages: [
+          {
+            'role': 'system',
+            'content': '''You are Dóri, a helpful music education assistant. 
 Generate a SHORT, encouraging hint for a student who is struggling with an exercise.
 Language: ${lang == 'de' ? 'German' : lang == 'hu' ? 'Hungarian' : 'English'}
 Exercise: ${context.currentExercise}
 ${context.lastWrongAnswer != null ? 'Last wrong answer: ${context.lastWrongAnswer}' : ''}
 
 Keep it under 100 characters. Be encouraging and give a helpful tip. Use one emoji.'''
-            },
-            {
-              'role': 'user',
-              'content': 'Generate a helpful hint for this struggling student.'
-            }
-          ],
-          'max_tokens': 100,
-          'temperature': 0.7,
-        }),
+          },
+          {
+            'role': 'user',
+            'content': 'Generate a helpful hint for this struggling student.'
+          }
+        ],
+        context: {
+          'type': 'proactive_exercise_help',
+          'exercise': context.currentExercise,
+        },
       );
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final message = data['choices'][0]['message']['content'] as String;
-        
+      final message = aiRes.content.trim();
+      if (message.isNotEmpty) {
         return ProactiveTip(
           id: 'exercise_help_${DateTime.now().millisecondsSinceEpoch}',
-          message: message.trim(),
+          message: message,
           type: TipType.exerciseHelp,
           priority: 4,
         );

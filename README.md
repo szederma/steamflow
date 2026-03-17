@@ -35,7 +35,32 @@ The app uses:
 
 ## Getting Started
 
-This project is a starting point for a Flutter application.
+This project is a Flutter application with Firebase backend (Auth/Firestore/Functions).
+
+## AI (Dóri) setup
+
+The app uses a **Firebase Callable Cloud Function** (`aiChat`) that securely proxies requests to OpenAI.
+This keeps the OpenAI API key **out of the client app** (important because this repository is public).
+
+### Configure the OpenAI key (server-side only)
+
+- **Local / emulator**: set an environment variable before starting the Functions emulator:
+
+```powershell
+$env:OPENAI_API_KEY="YOUR_KEY_HERE"
+cd functions
+npm install
+firebase emulators:start --only functions
+```
+
+- **Deployed**: add the secret in Firebase Functions and deploy.
+  - In `functions/index.js` the function is configured with `secrets: ["OPENAI_API_KEY"]`.
+  - You must set that secret value in your Firebase project before/when deploying.
+
+### Client behavior
+
+- The Flutter app calls `aiChat` using `cloud_functions` (`httpsCallable('aiChat')`).
+- If the backend key is missing or the user is logged out, the app falls back to non‑AI tips/suggestions.
 
 A few resources to get you started if this is your first Flutter project:
 

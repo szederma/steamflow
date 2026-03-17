@@ -1,9 +1,8 @@
 // lib/services/cloud_ai_service.dart
-import 'dart:convert';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:cloud_functions/cloud_functions.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 
 /// Service for AI chat using secure Cloud Functions
 /// This keeps the OpenAI API key secure on the server side
@@ -14,12 +13,8 @@ class CloudAIService {
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _db = FirebaseFirestore.instance;
-
-  // Cloud Function URL - update this after deployment
-  // For emulator testing: http://localhost:5001/YOUR_PROJECT/us-central1/aiChat
-  // For production: https://us-central1-steamflowapp.cloudfunctions.net/aiChat
-  static const String _cloudFunctionUrl =
-      'https://us-central1-steamflowapp.cloudfunctions.net/aiChat';
+  final FirebaseFunctions _functions =
+      FirebaseFunctions.instanceFor(region: 'us-central1');
 
   /// Check remaining AI requests for today
   Future<int> getRemainingRequests() async {
@@ -45,7 +40,7 @@ class CloudAIService {
   /// Send a chat message through the secure Cloud Function
   /// Returns the AI response and remaining requests
   Future<CloudAIResponse> chat({
-    required List<Map<String, String>> messages,
+    required List<Map<String, dynamic>> messages,
     Map<String, dynamic>? context,
   }) async {
     final user = _auth.currentUser;
@@ -54,40 +49,30 @@ class CloudAIService {
     }
 
     try {
-      // Get ID token for authentication
-      final idToken = await user.getIdToken();
+      final callable = _functions.httpsCallable('aiChat');
+      final res = await callable.call({
+        'messages': messages,
+        'context': context,
+      });
 
-      final response = await http.post(
-        Uri.parse(_cloudFunctionUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $idToken',
-        },
-        body: jsonEncode({
-          'data': {
-            'messages': messages,
-            'context': context,
-          },
-        }),
-      );
-
-      if (response.statusCode != 200) {
-        final errorData = jsonDecode(response.body);
-        final errorMessage =
-            errorData['error']?['message'] ?? 'AI service error';
-        throw CloudAIException(errorMessage);
-      }
-
-      final data = jsonDecode(response.body);
-      final result = data['result'];
+      final result = res.data;
       String content = '';
+      int tokensUsed = 0;
+      int remainingToday = 0;
+
       if (result is String) {
         content = result;
       } else if (result is Map) {
-        content = (result['response'] ?? result['content'] ?? result['text'] ?? '').toString();
+        content =
+            (result['response'] ?? result['content'] ?? result['text'] ?? '')
+                .toString();
+        tokensUsed = (result['tokensUsed'] ?? 0) is int
+            ? (result['tokensUsed'] ?? 0) as int
+            : int.tryParse((result['tokensUsed'] ?? '0').toString()) ?? 0;
+        remainingToday = (result['remainingToday'] ?? 0) is int
+            ? (result['remainingToday'] ?? 0) as int
+            : int.tryParse((result['remainingToday'] ?? '0').toString()) ?? 0;
       }
-      final tokensUsed = result is Map ? (result['tokensUsed'] ?? 0) as int : 0;
-      final remainingToday = result is Map ? (result['remainingToday'] ?? 0) as int : 0;
 
       return CloudAIResponse(
         content: content,
@@ -95,6 +80,9 @@ class CloudAIService {
         remainingToday: remainingToday,
       );
     } catch (e) {
+      if (e is FirebaseFunctionsException) {
+        throw CloudAIException(e.message ?? 'AI service error');
+      }
       if (e is CloudAIException) rethrow;
       debugPrint('CloudAI error: $e');
       throw CloudAIException('Failed to connect to AI service');

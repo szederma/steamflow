@@ -1,12 +1,11 @@
 // lib/services/ai_assistant_service.dart
-import 'dart:convert';
-import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'localization_service.dart';
 import 'ai_memory_service.dart';
 import 'learning_progress_service.dart';
 import 'user_data_service.dart';
 import 'navigation_state_service.dart';
+import 'cloud_ai_service.dart';
 
 /// Navigation action that AI can suggest
 class NavigationAction {
@@ -203,10 +202,6 @@ class AIAssistantService {
   static final AIAssistantService _instance = AIAssistantService._internal();
   factory AIAssistantService() => _instance;
   AIAssistantService._internal();
-
-  // Cloud Function URL for AI chat (API key is stored securely on server)
-  static const String _cloudFunctionUrl =
-      'https://us-central1-steamflowapp.cloudfunctions.net/aiChat';
 
   // Chat history (per session)
   final List<ChatMessage> _chatHistory = [];
@@ -1665,56 +1660,36 @@ Always speak the user's language completely - including buttons and exercise nam
     ));
 
     try {
-      // Get Firebase Auth token for Cloud Function authentication
-      final idToken = await user.getIdToken();
-
       final messages = [
         {'role': 'system', 'content': _getSystemPrompt()},
         ..._chatHistory.map((m) => m.toOpenAIFormat()),
       ];
 
-      // Call Cloud Function instead of OpenAI directly
-      final response = await http.post(
-        Uri.parse(_cloudFunctionUrl),
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': 'Bearer $idToken',
-        },
-        body: jsonEncode({
-          'data': {
-            'messages': messages,
-            'context': _screenContext,
-          },
-        }),
+      final aiRes = await CloudAIService().chat(
+        messages: messages,
+        context: _screenContext,
       );
 
-      if (response.statusCode == 200) {
-        final data = jsonDecode(response.body);
-        final result = data['result'];
-        final rawAssistantMessage = result['response'] as String;
+      final rawAssistantMessage = aiRes.content;
 
-        // Extract and save memories to Firestore before stripping markers
-        await _maybeExtractMemory(userMessage, rawAssistantMessage);
+      // Extract and save memories to Firestore before stripping markers
+      await _maybeExtractMemory(userMessage, rawAssistantMessage);
 
-        // Strip memory markers from displayed response
-        final assistantMessage = _stripMemoryMarkers(rawAssistantMessage);
+      // Strip memory markers from displayed response
+      final assistantMessage = _stripMemoryMarkers(rawAssistantMessage);
 
-        // Parse actions
-        final actions = _parseResponseForActions(assistantMessage);
+      // Parse actions
+      final actions = _parseResponseForActions(assistantMessage);
 
-        // Add to history (without memory markers)
-        _chatHistory.add(ChatMessage(
-          role: 'assistant',
-          content: assistantMessage,
-          suggestedNavigation: actions['navigation'],
-          suggestedAction: actions['action'],
-        ));
+      // Add to history (without memory markers)
+      _chatHistory.add(ChatMessage(
+        role: 'assistant',
+        content: assistantMessage,
+        suggestedNavigation: actions['navigation'],
+        suggestedAction: actions['action'],
+      ));
 
-        return assistantMessage;
-      } else {
-        final error = jsonDecode(response.body);
-        throw Exception(error['error']['message'] ?? 'API request failed');
-      }
+      return assistantMessage;
     } catch (e) {
       _chatHistory.removeLast();
 
