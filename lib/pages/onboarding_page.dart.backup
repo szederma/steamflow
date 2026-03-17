@@ -1,0 +1,592 @@
+// lib/pages/onboarding_page_new.dart
+import 'package:flutter/material.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import '../services/onboarding_service.dart';
+import '../utils/haptics.dart';
+import '../theme/app_theme.dart';
+import 'dart:ui';
+import 'auth_page.dart';
+
+/// Modern, premium onboarding experience
+/// Inspired by contemporary finance and fitness apps
+class OnboardingPage extends StatefulWidget {
+  final bool showSkip;
+  final Function(int targetTab)? onComplete;
+
+  const OnboardingPage({
+    super.key,
+    this.showSkip = true,
+    this.onComplete,
+  });
+
+  @override
+  State<OnboardingPage> createState() => _OnboardingPageState();
+}
+
+class _OnboardingPageState extends State<OnboardingPage>
+    with TickerProviderStateMixin {
+  final PageController _pageController = PageController();
+  int _currentPage = 0;
+  late AnimationController _fadeController;
+  late AnimationController _orbController;
+
+  final List<OnboardingSlide> _slides = [
+    OnboardingSlide(
+      title: 'Your Musical\nJourney Begins',
+      description:
+          'Explore sound, physics, and music\nall in one interactive experience',
+      icon: Icons.music_note_rounded,
+    ),
+    OnboardingSlide(
+      title: 'Connect Your\nSTEAMflow',
+      description:
+          'Seamless Bluetooth connection\nto play notes in real-time',
+      icon: Icons.bluetooth_audio_rounded,
+    ),
+    OnboardingSlide(
+      title: 'Interactive\nLearning',
+      description:
+          'Discover the science behind sound\nand how your instrument works',
+      icon: Icons.school_rounded,
+    ),
+    OnboardingSlide(
+      title: 'Create &\nPlay Music',
+      description:
+          'Express your creativity\nand explore musical expression',
+      icon: Icons.piano_rounded,
+    ),
+    OnboardingSlide(
+      title: 'Track Your\nProgress',
+      description:
+          'Monitor your growth with\ndetailed statistics and insights',
+      icon: Icons.analytics_rounded,
+      isLast: true,
+    ),
+  ];
+
+  @override
+  void initState() {
+    super.initState();
+    _fadeController = AnimationController(
+      vsync: this,
+      duration: AppTheme.slowAnimation,
+    )..forward();
+
+    _orbController = AnimationController(
+      vsync: this,
+      duration: const Duration(seconds: 3),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    _fadeController.dispose();
+    _orbController.dispose();
+    super.dispose();
+  }
+
+  void _onPageChanged(int page) {
+    setState(() => _currentPage = page);
+    AppHaptics.light();
+  }
+
+  Future<void> _completeOnboarding() async {
+    await OnboardingService.markOnboardingCompleted();
+  }
+
+  void _navigateToAuth() async {
+    if (!mounted) return;
+
+    final result = await Navigator.of(context).push(
+      PageRouteBuilder(
+        pageBuilder: (context, animation, secondaryAnimation) => 
+          const AuthPage(returnTo: ReturnDestination.home),
+        transitionsBuilder: (context, animation, secondaryAnimation, child) {
+          return FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.1),
+                end: Offset.zero,
+              ).animate(CurvedAnimation(
+                parent: animation,
+                curve: AppTheme.smoothCurve,
+              )),
+              child: child,
+            ),
+          );
+        },
+        transitionDuration: AppTheme.pageTransition,
+      ),
+    );
+
+    if (!mounted) return;
+
+    if (result != null) {
+      await _completeOnboarding();
+      if (!mounted) return;
+
+      if (widget.onComplete != null) {
+        widget.onComplete!(0);
+      } else {
+        OnboardingNavigationHelper.targetTab = 0;
+        Navigator.of(context, rootNavigator: true).pop({'targetTab': 0});
+      }
+    }
+  }
+
+  void _skipToHome() async {
+    await _completeOnboarding();
+    if (!mounted) return;
+
+    if (widget.onComplete != null) {
+      widget.onComplete!(0);
+    } else {
+      OnboardingNavigationHelper.targetTab = 0;
+      Navigator.of(context, rootNavigator: true).pop({'targetTab': 0});
+    }
+  }
+
+  void _nextPage() {
+    if (_currentPage < _slides.length - 1) {
+      _pageController.nextPage(
+        duration: AppTheme.pageTransition,
+        curve: AppTheme.smoothCurve,
+      );
+    } else {
+      final isLoggedIn = FirebaseAuth.instance.currentUser != null;
+      if (isLoggedIn) {
+        _skipToHome();
+      } else {
+        _navigateToAuth();
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final safePadding = MediaQuery.of(context).padding;
+
+    return Scaffold(
+      backgroundColor: AppTheme.surfaceColor,
+      body: Stack(
+        children: [
+          // Animated gradient orbs background
+          _GradientOrbsBackground(controller: _orbController),
+
+          // Main content
+          SafeArea(
+            child: Column(
+              children: [
+                // Top bar with skip button
+                if (widget.showSkip && _currentPage < _slides.length - 1)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppTheme.spacing20,
+                      vertical: AppTheme.spacing16,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        _SkipButton(onSkip: _skipToHome),
+                      ],
+                    ),
+                  )
+                else
+                  const SizedBox(height: AppTheme.spacing48),
+
+                // Page view
+                Expanded(
+                  child: PageView.builder(
+                    controller: _pageController,
+                    onPageChanged: _onPageChanged,
+                    itemCount: _slides.length,
+                    itemBuilder: (context, index) {
+                      return _OnboardingSlideView(
+                        slide: _slides[index],
+                        isActive: index == _currentPage,
+                      );
+                    },
+                  ),
+                ),
+
+                // Bottom section with indicators and CTA
+                Padding(
+                  padding: EdgeInsets.only(
+                    left: AppTheme.spacing24,
+                    right: AppTheme.spacing24,
+                    bottom: safePadding.bottom + AppTheme.spacing24,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      // Page indicators
+                      _PageIndicators(
+                        count: _slides.length,
+                        currentIndex: _currentPage,
+                      ),
+
+                      const SizedBox(height: AppTheme.spacing32),
+
+                      // CTA Button
+                      _CTAButton(
+                        isLast: _slides[_currentPage].isLast,
+                        onPressed: _nextPage,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Animated gradient orbs in the background
+class _GradientOrbsBackground extends StatelessWidget {
+  final AnimationController controller;
+
+  const _GradientOrbsBackground({required this.controller});
+
+  @override
+  Widget build(BuildContext context) {
+    return Stack(
+      children: [
+        // Large orb - top right
+        AnimatedBuilder(
+          animation: controller,
+          builder: (context, child) {
+            return Positioned(
+              top: -100 + (50 * controller.value),
+              right: -120 + (30 * controller.value),
+              child: Container(
+                width: 400,
+                height: 400,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      AppTheme.primaryColor.withOpacity(0.4),
+                      AppTheme.primaryColor.withOpacity(0.25),
+                      AppTheme.primaryColor.withOpacity(0.12),
+                      AppTheme.primaryColor.withOpacity(0.05),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.3, 0.5, 0.7, 1.0],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+
+        // Medium orb - bottom left
+        AnimatedBuilder(
+          animation: controller,
+          builder: (context, child) {
+            return Positioned(
+              bottom: -80 - (40 * controller.value),
+              left: -100 - (20 * controller.value),
+              child: Container(
+                width: 320,
+                height: 320,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      AppTheme.primaryDark.withOpacity(0.35),
+                      AppTheme.primaryDark.withOpacity(0.2),
+                      AppTheme.primaryDark.withOpacity(0.08),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.4, 0.7, 1.0],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+
+        // Small accent orb - mid right
+        AnimatedBuilder(
+          animation: controller,
+          builder: (context, child) {
+            final reverseValue = 1 - controller.value;
+            return Positioned(
+              top: 300 + (30 * reverseValue),
+              right: 40 - (20 * reverseValue),
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(
+                    colors: [
+                      AppTheme.primaryLight.withOpacity(0.3),
+                      AppTheme.primaryLight.withOpacity(0.15),
+                      AppTheme.primaryLight.withOpacity(0.05),
+                      Colors.transparent,
+                    ],
+                    stops: const [0.0, 0.4, 0.7, 1.0],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+
+        // Blur overlay
+        Positioned.fill(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 80, sigmaY: 80),
+            child: Container(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    AppTheme.surfaceColor.withOpacity(0.3),
+                    AppTheme.surfaceColor.withOpacity(0.6),
+                    AppTheme.surfaceColor.withOpacity(0.9),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Individual onboarding slide content
+class _OnboardingSlideView extends StatelessWidget {
+  final OnboardingSlide slide;
+  final bool isActive;
+
+  const _OnboardingSlideView({
+    required this.slide,
+    required this.isActive,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return TweenAnimationBuilder<double>(
+      tween: Tween(begin: 0.0, end: isActive ? 1.0 : 0.0),
+      duration: const Duration(milliseconds: 600),
+      curve: AppTheme.smoothCurve,
+      builder: (context, value, child) {
+        return Opacity(
+          opacity: 0.3 + (0.7 * value),
+          child: Transform.scale(
+            scale: 0.9 + (0.1 * value),
+            child: child,
+          ),
+        );
+      },
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: AppTheme.spacing32),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            // Icon
+            Container(
+              width: 120,
+              height: 120,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: LinearGradient(
+                  colors: [
+                    AppTheme.primaryColor.withOpacity(0.2),
+                    AppTheme.primaryColor.withOpacity(0.05),
+                  ],
+                ),
+                border: Border.all(
+                  color: AppTheme.primaryColor.withOpacity(0.3),
+                  width: 2,
+                ),
+              ),
+              child: Icon(
+                slide.icon,
+                size: 56,
+                color: AppTheme.primaryColor,
+              ),
+            ),
+
+            const SizedBox(height: AppTheme.spacing48),
+
+            // Title
+            Text(
+              slide.title,
+              style: AppTheme.displayMedium.copyWith(
+                height: 1.15,
+              ),
+              textAlign: TextAlign.center,
+            ),
+
+            const SizedBox(height: AppTheme.spacing20),
+
+            // Description
+            Text(
+              slide.description,
+              style: AppTheme.bodyLarge.copyWith(
+                color: AppTheme.textSecondary,
+                height: 1.6,
+              ),
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Skip button
+class _SkipButton extends StatelessWidget {
+  final VoidCallback onSkip;
+
+  const _SkipButton({required this.onSkip});
+
+  @override
+  Widget build(BuildContext context) {
+    return TextButton(
+      onPressed: () {
+        AppHaptics.light();
+        onSkip();
+      },
+      style: TextButton.styleFrom(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppTheme.spacing20,
+          vertical: AppTheme.spacing12,
+        ),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+        ),
+      ),
+      child: Text(
+        'Skip',
+        style: AppTheme.bodyMedium.copyWith(
+          color: AppTheme.textSecondary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+/// Page indicators (dots)
+class _PageIndicators extends StatelessWidget {
+  final int count;
+  final int currentIndex;
+
+  const _PageIndicators({
+    required this.count,
+    required this.currentIndex,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: List.generate(count, (index) {
+        final isActive = index == currentIndex;
+        return AnimatedContainer(
+          duration: AppTheme.normalAnimation,
+          curve: AppTheme.smoothCurve,
+          width: isActive ? 32 : 8,
+          height: 8,
+          margin: const EdgeInsets.symmetric(horizontal: 4),
+          decoration: BoxDecoration(
+            color: isActive
+                ? AppTheme.primaryColor
+                : AppTheme.textTertiary,
+            borderRadius: BorderRadius.circular(AppTheme.radiusFull),
+          ),
+        );
+      }),
+    );
+  }
+}
+
+/// Call-to-action button
+class _CTAButton extends StatelessWidget {
+  final bool isLast;
+  final VoidCallback onPressed;
+
+  const _CTAButton({
+    required this.isLast,
+    required this.onPressed,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: double.infinity,
+      height: 56,
+      child: ElevatedButton(
+        onPressed: () {
+          AppHaptics.medium();
+          onPressed();
+        },
+        style: ElevatedButton.styleFrom(
+          backgroundColor: AppTheme.primaryColor,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          shadowColor: AppTheme.primaryColor.withOpacity(0.5),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppTheme.radiusMedium),
+          ),
+        ),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Text(
+              isLast ? 'Get Started' : 'Continue',
+              style: const TextStyle(
+                fontSize: 17,
+                fontWeight: FontWeight.w600,
+                letterSpacing: -0.2,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Icon(
+              isLast ? Icons.arrow_forward_rounded : Icons.arrow_forward_rounded,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Onboarding slide data model
+class OnboardingSlide {
+  final String title;
+  final String description;
+  final IconData icon;
+  final bool isLast;
+
+  OnboardingSlide({
+    required this.title,
+    required this.description,
+    required this.icon,
+    this.isLast = false,
+  });
+}
+
+/// Helper for navigation after onboarding
+class OnboardingNavigationHelper {
+  static int? targetTab;
+
+  static int getAndClearTargetTab() {
+    final tab = targetTab ?? 0;
+    targetTab = null;
+    return tab;
+  }
+}

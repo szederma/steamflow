@@ -1,0 +1,232 @@
+<!DOCTYPE html><html lang="en"><head>
+  <!-- Single Page App redirect handler - restores the path from 404 redirect -->
+  <script type="text/javascript">
+    (function(l) {
+      if (l.search[1] === '/' ) {
+        var decoded = l.search.slice(1).split('&').map(function(s) { 
+          return s.replace(/~and~/g, '&')
+        }).join('?');
+        window.history.replaceState(null, null,
+            l.pathname.slice(0, -1) + decoded + l.hash
+        );
+      }
+    }(window.location))
+  </script>
+  <!--
+    If you are serving your web app in a path other than the root, change the
+    href value below to reflect the base path you are serving from.
+
+    The path provided below has to start and end with a slash "/" in order for
+    it to work correctly.
+
+    For more details:
+    * https://developer.mozilla.org/en-US/docs/Web/HTML/Element/base
+
+    This is a placeholder for base href that will be replaced by the value of
+    the `--base-href` argument provided to `flutter build`.
+  -->
+  <base href="$FLUTTER_BASE_HREF">
+
+  <meta charset="UTF-8">
+  <meta content="IE=Edge" http-equiv="X-UA-Compatible">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="description" content="Interactive STEAM learning app that transforms distance measurements into music through Bluetooth-connected sensors. Learn science through creativity.">
+  <meta name="keywords" content="steamflow, STEAM education, music learning, bluetooth sensors, distance to music, interactive learning, arduino, education">
+  <meta name="author" content="STEAMflow">
+  <meta name="theme-color" content="#4A90FF">
+
+  <!-- Open Graph / Social Media -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="STEAMflow - Interactive STEAM Learning">
+  <meta property="og:description" content="Interactive STEAM learning app that transforms distance measurements into music through Bluetooth-connected sensors.">
+  <meta property="og:image" content="icons/Icon-512.png">
+
+  <!-- iOS meta tags & icons -->
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="STEAMflow">
+  <link rel="apple-touch-icon" href="icons/Icon-192.png">
+
+  <!-- Favicon -->
+  <link rel="icon" type="image/png" href="favicon.png">
+
+  <title>STEAMflow - Interactive STEAM Learning</title>
+  <link rel="manifest" href="manifest.json">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=League+Spartan:wght@400;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    body {
+      margin: 0;
+      padding: 0;
+      background-color: #18181b;
+      overflow: hidden;
+      min-height: 100vh;
+    }
+    
+    .loading {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100vh;
+      color: #fafafa;
+      font-family: 'League Spartan', sans-serif;
+    }
+    
+    .loading-logo {
+      width: 120px;
+      height: 120px;
+      opacity: 0;
+      transform: scale(0.9);
+      animation: logoFadeIn 0.5s cubic-bezier(0.33, 1, 0.68, 1) forwards;
+    }
+    
+    @keyframes logoFadeIn {
+      to {
+        opacity: 1;
+        transform: scale(1);
+      }
+    }
+    
+    .loading-text {
+      margin-top: 32px;
+      font-size: 26px;
+      font-weight: 600;
+      letter-spacing: 2px;
+      opacity: 0;
+      transform: translateY(6px);
+      animation: textFadeIn 0.44s cubic-bezier(0.33, 1, 0.68, 1) 0.06s forwards;
+    }
+    
+    @keyframes textFadeIn {
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+    
+    .loading-dots {
+      display: flex;
+      gap: 10px;
+      margin-top: 48px;
+      opacity: 0;
+      animation: dotsFadeIn 0.35s cubic-bezier(0.33, 1, 0.68, 1) 0.2s forwards;
+    }
+    
+    @keyframes dotsFadeIn {
+      to { opacity: 1; }
+    }
+    
+    .loading-dot {
+      width: 8px;
+      height: 8px;
+      background: #5B8FF9;
+      border-radius: 50%;
+      animation: dotPulse 1s ease-in-out infinite;
+    }
+    
+    .loading-dot:nth-child(2) {
+      animation-delay: 0.15s;
+    }
+    
+    .loading-dot:nth-child(3) {
+      animation-delay: 0.3s;
+    }
+    
+    @keyframes dotPulse {
+      0%, 100% { opacity: 0.4; }
+      50% { opacity: 1; }
+    }
+  </style>
+  
+  
+  
+  
+  
+  
+  <style id="splash-screen-style">
+    html {
+      height: 100%
+    }
+
+    body {
+      margin: 0;
+      min-height: 100%;
+      background-color: #121212;
+          background-size: 100% 100%;
+    }
+
+    .center {
+      margin: 0;
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      -ms-transform: translate(-50%, -50%);
+      transform: translate(-50%, -50%);
+    }
+
+    .contain {
+      display:block;
+      width:100%; height:100%;
+      object-fit: contain;
+    }
+
+    .stretch {
+      display:block;
+      width:100%; height:100%;
+    }
+
+    .cover {
+      display:block;
+      width:100%; height:100%;
+      object-fit: cover;
+    }
+
+    .bottom {
+      position: absolute;
+      bottom: 0;
+      left: 50%;
+      -ms-transform: translate(-50%, 0);
+      transform: translate(-50%, 0);
+    }
+
+    .bottomLeft {
+      position: absolute;
+      bottom: 0;
+      left: 0;
+    }
+
+    .bottomRight {
+      position: absolute;
+      bottom: 0;
+      right: 0;
+    }
+  </style>
+  <script id="splash-screen-script">
+    function removeSplashFromWeb() {
+      document.getElementById("splash")?.remove();
+      document.getElementById("splash-branding")?.remove();
+      document.body.style.background = "transparent";
+    }
+  </script>
+</head>
+<body>
+  
+  
+  
+  <div class="loading">
+    <img class="loading-logo" src="icons/Icon-192.png" alt="STEAMflow">
+    <div class="loading-text">STEAMflow</div>
+    <div class="loading-dots">
+      <div class="loading-dot"></div>
+      <div class="loading-dot"></div>
+      <div class="loading-dot"></div>
+    </div>
+  </div>
+  <script src="flutter_bootstrap.js" async=""></script>
+
+
+</body></html>

@@ -1,0 +1,796 @@
+rules_version = '2';
+// Last updated: 2026-02-22 - Rules redeploy
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- HELPER FUNCTIONS ---
+    // Check if user is authenticated and email is verified
+    function isVerifiedUser() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+    
+    // Check if user is anonymous (temporary account)
+    function isAnonymousUser() {
+      return request.auth != null 
+             && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+    
+    // Check if user can save data (either verified OR anonymous)
+    function canSaveData() {
+      return isVerifiedUser() || isAnonymousUser();
+    }
+    
+    // Check if user owns this resource
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+    
+    // Check if user is verified owner
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+    
+    // Check if user can save data and owns resource (verified or anonymous owner)
+    function canSaveAndIsOwner(userId) {
+      return canSaveData() && request.auth.uid == userId;
+    }
+
+    // --- USERS COLLECTION ---
+    match /users/{userId} {
+      // Read profile:
+      // - Own profile: always allowed (even unverified, to check verification status)
+      // - Other users: authenticated users can read basic profile info
+      //   (needed for displaying teacher names, classmate names, etc.)
+      allow read: if isOwner(userId) || request.auth != null;
+      
+      // Allow create for own profile during registration (before verification)
+      allow create: if isOwner(userId);
+
+      // Safe updates - REQUIRE email verification for most updates
+      // Exceptions:
+      // 1. Allow anonymous users to update their own profile freely
+      // 2. Allow updating emailVerified field right after verification
+      // 3. Allow upgrading anonymous account to full account (isAnonymous: true -> false)
+      // 4. Allow teacher-created accounts to activate (set needsPasswordChange to false)
+      // 5. Allow verified users to update freely (with username validation)
+      // 6. Allow owner to set onboarding completion only (saved to profile, any device)
+      allow update:
+        if isOwner(userId)
+        && (
+             // CASE 1: Anonymous users can update their own profile freely
+             isAnonymousUser()
+             // CASE 2: Upgrading from anonymous account
+             || (
+               resource.data.isAnonymous == true
+               && request.resource.data.isAnonymous == false
+             )
+             // CASE 3: Unverified users can ONLY update emailVerified, emailVerifiedAt, verificationExpiresAt
+             || (
+               request.auth.token.email_verified != true
+               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['emailVerified', 'emailVerifiedAt', 'verificationExpiresAt'])
+             )
+             // CASE 4: Teacher-created account activation
+             || (
+               request.auth.token.email_verified != true
+               && resource.data.needsPasswordChange == true
+               && request.resource.data.needsPasswordChange == false
+             )
+             // CASE 5: Verified users can update freely (with username validation)
+             || (
+               request.auth.token.email_verified == true
+               && (
+                    request.resource.data.username == resource.data.username
+                    || resource.data.username == null
+                    || (
+                         request.resource.data.username is string
+                         && getAfter(/databases/$(database)/documents/usernames/$(request.resource.data.username)).data.ownerUid
+                               == request.auth.uid
+                         && (
+                              resource.data.username == null
+                              || !existsAfter(/databases/$(database)/documents/usernames/$(resource.data.username))
+                            )
+                       )
+                  )
+             )
+             // CASE 6: Owner can set onboarding completion only (profile-based, works before token refresh)
+             || (
+               request.resource.data.diff(resource.data).affectedKeys().hasOnly(['onboardingCompletedAt', 'onboardingCompleted'])
+             )
+           );
+
+      // Delete own profile - allow owner (including unverified users cleaning up expired accounts)
+      allow delete: if isOwner(userId);
+
+      // --- RECORDINGS SUBCOLLECTION ---
+      // REQUIRES EMAIL VERIFICATION OR ANONYMOUS
+      match /recordings/{recordingId} {
+        allow read:   if canSaveAndIsOwner(userId);
+        allow create: if canSaveAndIsOwner(userId)
+                      && request.resource.data.userId == userId
+                      && request.resource.data.keys().hasAll(['id', 'name', 'createdAt', 'durationMs', 'events'])
+                      && request.resource.data.id is string
+                      && request.resource.data.name is string
+                      && request.resource.data.createdAt is timestamp
+                      && request.resource.data.durationMs is int
+                      && request.resource.data.durationMs >= 0
+                      && request.resource.data.events is list
+                      // Optional fields for instrument tracking
+                      && (!request.resource.data.keys().hasAny(['leftInstrument']) || request.resource.data.leftInstrument is string)
+                      && (!request.resource.data.keys().hasAny(['rightInstrument']) || request.resource.data.rightInstrument is string)
+                      // Optional fields for volume settings
+                      && (!request.resource.data.keys().hasAny(['leftVolume']) || request.resource.data.leftVolume is number)
+                      && (!request.resource.data.keys().hasAny(['rightVolume']) || request.resource.data.rightVolume is number)
+                      && (!request.resource.data.keys().hasAny(['leftMuted']) || request.resource.data.leftMuted is bool)
+                      && (!request.resource.data.keys().hasAny(['rightMuted']) || request.resource.data.rightMuted is bool);
+        
+        allow update: if canSaveAndIsOwner(userId)
+                      && request.resource.data.userId == userId;
+        
+        // Allow deletion of own recordings (including during account deletion by unverified users)
+        allow delete: if isOwner(userId);
+      }
+
+      // --- GAME SESSIONS SUBCOLLECTION ---
+      // ANY authenticated user can save game sessions for leaderboard
+      // Public read access for leaderboard functionality
+      match /game_sessions/{sessionId} {
+        // Anyone can read game sessions (for leaderboard)
+        // This enables collection group queries for top scores
+        allow read:   if true;
+        // Any authenticated user who owns this document can create
+        // This ensures all game scores appear on the leaderboard
+        allow create: if isOwner(userId)
+                      && request.resource.data.keys().hasAll(['id', 'gameType', 'score', 'accuracy', 'level', 'completedAt', 'displayName'])
+                      && request.resource.data.id is string
+                      && request.resource.data.gameType is string
+                      && request.resource.data.score is int
+                      && request.resource.data.score >= 0
+                      && request.resource.data.accuracy is int
+                      && request.resource.data.accuracy >= 0
+                      && request.resource.data.accuracy <= 100
+                      && request.resource.data.level is int
+                      && request.resource.data.level >= 1
+                      && request.resource.data.completedAt is timestamp
+                      && request.resource.data.displayName is string;
+        
+        // No updates to preserve game history integrity
+        allow update: if false;
+        // Allow deletion during account deletion (including by unverified users)
+        allow delete: if isOwner(userId);
+      }
+
+      // --- GAME PROGRESS SUBCOLLECTION ---
+      // ANY authenticated user can save game progress
+      match /game_progress/{progressId} {
+        // Users can read and write their own progress
+        allow read:   if isOwner(userId);
+        allow create, update: if isOwner(userId);
+        // Allow deletion during account deletion (including by unverified users)
+        allow delete: if isOwner(userId);
+      }
+
+      // --- SETTINGS SUBCOLLECTION ---
+      // Stores user preferences including tone configuration and language
+      // REQUIRES EMAIL VERIFICATION OR ANONYMOUS (except language preference can be set during registration)
+      match /settings/{settingId} {
+        // Users can read their own settings
+        allow read: if isOwner(userId);
+        
+        // Anonymous, unverified users can only create/update language preferences
+        // Verified or anonymous users can create/update any settings
+        allow create, update: if isOwner(userId)
+                              && (
+                                   // Verified or anonymous users can update any settings
+                                   canSaveData()
+                                   // Unverified non-anonymous users can only set language preference
+                                   || settingId == 'preferences'
+                                 )
+                              // Basic validation for tone_configuration document
+                              && (settingId != 'tone_configuration' || (
+                                  request.resource.data.keys().hasAny(['toneWidths'])
+                                  && request.resource.data.toneWidths is map
+                              ))
+                              // Basic validation for preferences document (language settings)
+                              && (settingId != 'preferences' || (
+                                  !request.resource.data.keys().hasAny(['language'])
+                                  || request.resource.data.language in ['en', 'de', 'hu']
+                              ));
+        
+        // Users can delete their own settings (including unverified users cleaning up)
+        allow delete: if isOwner(userId);
+      }
+
+      // --- LEARNING PROGRESS SUBCOLLECTION ---
+      // REQUIRES EMAIL VERIFICATION OR ANONYMOUS
+      match /learning_progress/{exerciseId} {
+        // Users can read their own learning progress
+        allow read: if canSaveAndIsOwner(userId);
+        
+        // Users can create/update their own learning progress
+        allow create, update: if canSaveAndIsOwner(userId)
+                              && request.resource.data.keys().hasAll(['exerciseId', 'levelId', 'status'])
+                              && request.resource.data.exerciseId is string
+                              && request.resource.data.levelId is string
+                              && request.resource.data.status in ['notStarted', 'inProgress', 'completed']
+                              // Optional timestamp fields
+                              && (!request.resource.data.keys().hasAny(['startedAt']) || request.resource.data.startedAt is timestamp)
+                              && (!request.resource.data.keys().hasAny(['completedAt']) || request.resource.data.completedAt is timestamp)
+                              && (!request.resource.data.keys().hasAny(['lastAttemptAt']) || request.resource.data.lastAttemptAt is timestamp)
+                              // Optional score fields
+                              && (!request.resource.data.keys().hasAny(['attemptCount']) || request.resource.data.attemptCount is int)
+                              && (!request.resource.data.keys().hasAny(['bestScore']) || request.resource.data.bestScore is int)
+                              && (!request.resource.data.keys().hasAny(['bestAccuracy']) || request.resource.data.bestAccuracy is int);
+        
+        // Users can delete their own learning progress (including unverified users)
+        allow delete: if isOwner(userId);
+      }
+
+      // --- AI DATA SUBCOLLECTION ---
+      // REQUIRES EMAIL VERIFICATION OR ANONYMOUS
+      match /ai_data/{docId} {
+        // Users can read their own AI data
+        allow read: if canSaveAndIsOwner(userId);
+        
+        // Users can create/update their own AI data
+        allow create, update: if canSaveAndIsOwner(userId);
+        
+        // Users can delete their own AI data (including unverified users)
+        allow delete: if isOwner(userId);
+      }
+
+      // --- CUSTOM EXERCISES SUBCOLLECTION ---
+      // User-created exercises in the exercise builder (Save draft / Publish)
+      // REQUIRES EMAIL VERIFICATION OR ANONYMOUS (same as other user data)
+      match /custom_exercises/{exerciseId} {
+        allow read:   if canSaveAndIsOwner(userId);
+        allow create: if canSaveAndIsOwner(userId);
+        allow update: if canSaveAndIsOwner(userId);
+        allow delete: if isOwner(userId);
+      }
+
+      // --- AI MODIFY CONVERSATIONS SUBCOLLECTION ---
+      // Chat history for "Modify current animation" / "Modify exercise with AI"
+      // REQUIRES EMAIL VERIFICATION OR ANONYMOUS
+      match /ai_modify_conversations/{conversationId} {
+        // Users can read their own conversations
+        allow read: if canSaveAndIsOwner(userId);
+        
+        // Users can create/update their own conversations
+        allow create, update: if canSaveAndIsOwner(userId);
+        
+        // Users can delete their own conversations (including unverified users)
+        allow delete: if isOwner(userId);
+      }
+
+      // --- SOUND PRESETS SUBCOLLECTION ---
+      // Custom sound/instrument presets created by the user
+      // REQUIRES EMAIL VERIFICATION OR ANONYMOUS
+      match /sound_presets/{presetId} {
+        // Users can read their own sound presets
+        allow read: if canSaveAndIsOwner(userId);
+        
+        // Users can create their own sound presets
+        allow create: if canSaveAndIsOwner(userId)
+                      && request.resource.data.keys().hasAll(['id', 'name', 'harmonicLevels', 'createdAt'])
+                      && request.resource.data.id is string
+                      && request.resource.data.name is string
+                      && request.resource.data.name.size() >= 1
+                      && request.resource.data.name.size() <= 50
+                      && request.resource.data.harmonicLevels is list
+                      && request.resource.data.harmonicLevels.size() >= 1
+                      && request.resource.data.harmonicLevels.size() <= 16
+                      && request.resource.data.createdAt is timestamp
+                      // Optional fields validation
+                      && (!request.resource.data.keys().hasAny(['userId']) || request.resource.data.userId == userId)
+                      && (!request.resource.data.keys().hasAny(['effects']) || request.resource.data.effects is map)
+                      && (!request.resource.data.keys().hasAny(['description']) || request.resource.data.description is string)
+                      && (!request.resource.data.keys().hasAny(['iconName']) || request.resource.data.iconName is string)
+                      && (!request.resource.data.keys().hasAny(['colorHex']) || request.resource.data.colorHex is string);
+        
+        // Users can update their own sound presets
+        allow update: if canSaveAndIsOwner(userId)
+                      && request.resource.data.id == resource.data.id
+                      && request.resource.data.name is string
+                      && request.resource.data.name.size() >= 1
+                      && request.resource.data.name.size() <= 50
+                      && request.resource.data.harmonicLevels is list
+                      && request.resource.data.harmonicLevels.size() >= 1
+                      && request.resource.data.harmonicLevels.size() <= 16;
+        
+        // Users can delete their own sound presets (including unverified users)
+        allow delete: if isOwner(userId);
+      }
+
+      // --- AI USAGE TRACKING SUBCOLLECTION ---
+      // Tracks daily AI usage for rate limiting
+      match /ai_usage/{dateId} {
+        // Users can read their own AI usage
+        allow read: if canSaveAndIsOwner(userId);
+        // Cloud Functions handle writes
+        allow write: if false;
+      }
+
+      // --- INSIGHTS SUBCOLLECTION ---
+      // Generated learning insights and recommendations
+      match /insights/{insightId} {
+        // Users can read their own insights
+        allow read: if canSaveAndIsOwner(userId);
+        // Cloud Functions handle writes
+        allow write: if false;
+      }
+
+      // --- WEEKLY REPORTS SUBCOLLECTION ---
+      // Weekly progress reports generated by Cloud Functions
+      match /weekly_reports/{reportId} {
+        // Users can read their own reports
+        allow read: if canSaveAndIsOwner(userId);
+        // Cloud Functions handle writes
+        allow write: if false;
+      }
+    }
+
+    // --- LEADERBOARDS COLLECTION ---
+    // Public leaderboards updated by Cloud Functions
+    match /leaderboards/{leaderboardId} {
+      // Anyone can read leaderboards
+      allow read: if true;
+      // Only Cloud Functions can write
+      allow write: if false;
+    }
+
+    // --- EMAILS COLLECTION ---
+    // Tracks registered emails for availability checking (similar to usernames)
+    match /emails/{emailHash} {
+      // Allow anyone to check if an email is registered (needed before auth)
+      allow read: if true;
+
+      // Only allow create during registration (by the user claiming the email)
+      allow create:
+        if request.auth != null
+        && !exists(/databases/$(database)/documents/emails/$(emailHash))
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt'])
+        && request.resource.data.ownerUid is string
+        && request.resource.data.createdAt == request.time;
+
+      // No updates allowed
+      allow update: if false;
+
+      // Only owner can delete (during account deletion)
+      allow delete:
+        if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // --- USERNAMES COLLECTION ---
+    match /usernames/{username} {
+      // Allow anyone to check if a username is taken (needed before auth)
+      allow read: if true;
+
+      // Allow creating username reservation
+      // - Must be authenticated
+      // - Username must not already exist
+      // - Must be claiming for self
+      // - email field is optional (teacher-created accounts may not have real email)
+      allow create:
+        if request.auth != null
+        && !exists(/databases/$(database)/documents/usernames/$(username))
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.keys().hasAll(['ownerUid', 'createdAt'])
+        && request.resource.data.ownerUid is string;
+
+      allow update: if false;
+
+      // Allow deletion when changing username or deleting account
+      allow delete:
+        if request.auth != null
+        && resource.data.ownerUid == request.auth.uid;
+    }
+
+    // ============================================================================
+    // EDUCATION FEATURES - CLASSES, ASSIGNMENTS, MASTERY
+    // ============================================================================
+
+    // --- HELPER FUNCTIONS FOR EDUCATION ---
+    
+    // Check if user is a teacher (has teacher role in their profile)
+    function isTeacher() {
+      return request.auth != null
+             && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+             && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher';
+    }
+    
+    // Check if user is the owner/teacher of a class (uses get - use sparingly)
+    function isClassTeacher(classId) {
+      return request.auth != null
+             && get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid;
+    }
+    
+    // Check if user is an active member of a class
+    function isClassMember(classId) {
+      return request.auth != null
+             && exists(/databases/$(database)/documents/classes/$(classId)/members/$(request.auth.uid))
+             && get(/databases/$(database)/documents/classes/$(classId)/members/$(request.auth.uid)).data.status == 'active';
+    }
+    
+    // Check if user is teacher OR member of a class (for subcollections)
+    function canAccessClass(classId) {
+      return isClassTeacher(classId) || isClassMember(classId);
+    }
+
+    // --- CLASSES COLLECTION ---
+    match /classes/{classId} {
+      // Anyone authenticated can read class info (needed for join flow)
+      // Class info is not sensitive (just name, description, code status)
+      allow read: if request.auth != null;
+      
+      // Only teachers can create classes
+      // Simplified validation - just check essentials
+      allow create: if isTeacher()
+                    && request.resource.data.teacherId == request.auth.uid
+                    && request.resource.data.name is string
+                    && request.resource.data.name.size() >= 1
+                    && request.resource.data.name.size() <= 100;
+      
+      // Teachers can update their classes
+      // Students can change studentCount when joining (+1) or leaving (-1)
+      allow update: if request.auth != null
+                    && (
+                         // Case 1: Teacher updating their own class
+                         (resource.data.teacherId == request.auth.uid
+                          && request.resource.data.teacherId == resource.data.teacherId)
+                         // Case 2: Student incrementing studentCount when joining
+                         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentCount'])
+                             && request.resource.data.studentCount == resource.data.studentCount + 1)
+                         // Case 3: Student/Teacher decrementing studentCount when leaving/removing
+                         || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentCount'])
+                             && request.resource.data.studentCount == resource.data.studentCount - 1)
+                       );
+      
+      // Only class owner can delete (should archive instead)
+      allow delete: if request.auth != null && resource.data.teacherId == request.auth.uid;
+
+      // --- CLASS MEMBERS SUBCOLLECTION ---
+      match /members/{memberId} {
+        // Teachers can read all members
+        // Class members can read all members (to see classmates)
+        // Non-members can read their own pending membership
+        allow read: if request.auth != null
+                    && (
+                         // Teacher can read all members
+                         get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid
+                         // Class members can read all members (to see classmates)
+                         || exists(/databases/$(database)/documents/classes/$(classId)/members/$(request.auth.uid))
+                         // Users can read their own membership doc
+                         || request.auth.uid == memberId
+                       );
+        
+        // Students can join via class code (memberId must match their uid)
+        // Teachers can add members to their own classes
+        // Students can activate their pending membership (might need to create doc if missing)
+        allow create: if request.auth != null
+                      && (
+                           // Case 1: Student self-joining via class code
+                           (
+                             request.auth.uid == memberId
+                             && request.resource.data.roleInClass == 'student'
+                             && request.resource.data.status in ['pending', 'active']
+                           )
+                           // Case 2: Teacher adding a member to their own class
+                           || get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid
+                           // Case 3: Student activating their account (creating membership doc)
+                           || (
+                             request.auth.uid == memberId
+                             && request.resource.data.status == 'active'
+                             && get(/databases/$(database)/documents/users/$(memberId)).data.initialClassId == classId
+                           )
+                         );
+        
+        // Teachers can update any member fields
+        // Students can only update their own studentHandle (display name)
+        // Students can activate their own pending membership (change status to active)
+        allow update: if request.auth != null
+                      && (
+                           // Case 1: Teacher can update any member in their class
+                           get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid
+                           // Case 2: Student can update their own studentHandle only
+                           || (request.auth.uid == memberId
+                               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['studentHandle']))
+                           // Case 3: Student can activate their own pending membership
+                           || (request.auth.uid == memberId
+                               && resource.data.status == 'pending_activation'
+                               && request.resource.data.status == 'active'
+                               && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'activatedAt']))
+                         );
+        
+        // Teachers can remove members, students can leave
+        allow delete: if request.auth != null 
+                      && (get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid 
+                          || request.auth.uid == memberId);
+      }
+
+      // --- CLASS ASSIGNMENTS SUBCOLLECTION ---
+      match /assignments/{assignmentId} {
+        // Teachers can read all assignments (draft and published)
+        // Students can only read published assignments
+        allow read: if request.auth != null
+                    && (
+                         isClassTeacher(classId)
+                         || (
+                              isClassMember(classId)
+                              && resource.data.status == 'published'
+                            )
+                       );
+        
+        // Only teachers can create assignments
+        allow create: if isClassTeacher(classId)
+                      && request.resource.data.keys().hasAll(['title', 'exerciseIds', 'createdAt', 'status'])
+                      && request.resource.data.title is string
+                      && request.resource.data.exerciseIds is list;
+        
+        // Only teachers can update assignments
+        // BUT allow stats cache updates (by server-side functions)
+        allow update: if isClassTeacher(classId);
+        
+        // Only teachers can delete assignments
+        allow delete: if isClassTeacher(classId);
+
+        // --- ASSIGNMENT SUBMISSIONS SUBCOLLECTION ---
+        match /submissions/{studentUid} {
+          // Teachers can read all submissions
+          // Students can only read their own submission
+          allow read: if request.auth != null
+                      && (
+                           isClassTeacher(classId)
+                           || request.auth.uid == studentUid
+                         );
+          
+          // Students can create their own submission when starting an assignment
+          allow create: if request.auth != null
+                        && request.auth.uid == studentUid
+                        && isClassMember(classId)
+                        && request.resource.data.keys().hasAll(['assignmentId', 'studentUid', 'status', 'createdAt'])
+                        && request.resource.data.studentUid == studentUid
+                        && request.resource.data.assignmentId == assignmentId;
+          
+          // Students can update their own in-progress submission
+          // Teachers can update any submission (for grading)
+          allow update: if request.auth != null
+                        && (
+                             // Student updating their own submission (must be in progress or just submitted)
+                             (request.auth.uid == studentUid
+                              && resource.data.status in ['notStarted', 'inProgress']
+                              && request.resource.data.status in ['inProgress', 'submitted'])
+                             // Teacher grading a submission
+                             || isClassTeacher(classId)
+                           );
+          
+          // Only teachers can delete submissions
+          allow delete: if isClassTeacher(classId);
+        }
+      }
+    }
+
+    // --- SUBMISSIONS COLLECTION (top-level for efficient queries) ---
+    match /submissions/{submissionId} {
+      // Helper to get the assignment's class
+      function getSubmissionClassId() {
+        return resource.data.classId;
+      }
+      
+      // Teachers can read submissions for their classes
+      // Students can read their own submissions
+      allow read: if request.auth != null
+                  && (
+                       resource.data.studentId == request.auth.uid
+                       || isClassTeacher(resource.data.classId)
+                     );
+      
+      // Students can create their own submissions
+      allow create: if request.auth != null
+                    && request.resource.data.studentId == request.auth.uid
+                    && request.resource.data.keys().hasAll(['classId', 'assignmentId', 'studentId', 'status', 'startedAt'])
+                    && isClassMember(request.resource.data.classId);
+      
+      // Students can update their own submissions (before teacher grades)
+      // Teachers can update to add grades
+      allow update: if request.auth != null
+                    && (
+                         (resource.data.studentId == request.auth.uid && resource.data.status in ['inProgress', 'submitted'])
+                         || isClassTeacher(resource.data.classId)
+                       );
+      
+      // Only teachers can delete submissions
+      allow delete: if isClassTeacher(resource.data.classId);
+
+      // --- EXERCISE RESULTS SUBCOLLECTION ---
+      match /results/{resultId} {
+        // Same access as parent submission
+        allow read: if request.auth != null
+                    && (
+                         get(/databases/$(database)/documents/submissions/$(submissionId)).data.studentId == request.auth.uid
+                         || isClassTeacher(get(/databases/$(database)/documents/submissions/$(submissionId)).data.classId)
+                       );
+        
+        allow create, update: if request.auth != null
+                              && get(/databases/$(database)/documents/submissions/$(submissionId)).data.studentId == request.auth.uid;
+        
+        allow delete: if false;
+      }
+    }
+
+    // --- CLASS INVITES COLLECTION ---
+    match /classInvites/{inviteId} {
+      // Teachers can read invites they created
+      // Users can read invites sent to their email
+      allow read: if request.auth != null
+                  && (
+                       resource.data.createdBy == request.auth.uid
+                       || (
+                            exists(/databases/$(database)/documents/users/$(request.auth.uid))
+                            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.email == resource.data.email
+                          )
+                     );
+      
+      // Cloud Functions handle invite creation/updates
+      allow create: if false;
+      allow update: if false;
+      allow delete: if resource.data.createdBy == request.auth.uid;
+    }
+
+    // --- USERNAME INVITES COLLECTION (for inviting existing users by username) ---
+    match /usernameInvites/{inviteId} {
+      // Teachers can read invites they created or for classes they teach
+      // Invited users can read invites sent to them
+      allow read: if request.auth != null
+                  && (
+                       resource.data.createdBy == request.auth.uid
+                       || resource.data.invitedUserId == request.auth.uid
+                       // Allow class teacher to read any invite for their class
+                       || get(/databases/$(database)/documents/classes/$(resource.data.classId)).data.teacherId == request.auth.uid
+                     );
+      
+      // Teachers can create invites for their own classes
+      allow create: if request.auth != null
+                    && request.resource.data.createdBy == request.auth.uid
+                    && request.resource.data.status == 'pending'
+                    && request.resource.data.invitedUserId != null
+                    && request.resource.data.classId != null
+                    // Verify user is the teacher of the class
+                    && get(/databases/$(database)/documents/classes/$(request.resource.data.classId)).data.teacherId == request.auth.uid;
+      
+      // Teachers can update/cancel their invites
+      // Invited users can accept/decline
+      allow update: if request.auth != null
+                    && (
+                         // Teacher can cancel or resend (set to pending again)
+                         (resource.data.createdBy == request.auth.uid
+                          && (request.resource.data.status == 'cancelled'
+                              || request.resource.data.status == 'pending'))
+                         // Invited user can accept or decline
+                         || (resource.data.invitedUserId == request.auth.uid
+                             && resource.data.status == 'pending'
+                             && (request.resource.data.status == 'accepted' 
+                                 || request.resource.data.status == 'declined'))
+                       );
+      
+      // Teachers can delete their invites
+      allow delete: if request.auth != null
+                    && resource.data.createdBy == request.auth.uid;
+    }
+
+    // --- CLASS CODES COLLECTION (lookup table) ---
+    match /classCodes/{code} {
+      // Anyone authenticated can read (for validation)
+      allow read: if request.auth != null;
+      
+      // Teachers can create class codes for their own classes
+      allow create: if isTeacher()
+                    && request.resource.data.teacherId == request.auth.uid;
+      
+      // Teachers can delete their own class codes
+      allow delete: if request.auth != null 
+                    && resource.data.teacherId == request.auth.uid;
+      
+      // No updates - delete and recreate instead
+      allow update: if false;
+    }
+
+    // --- USER ENROLLMENTS SUBCOLLECTION (under users) ---
+    // Added as extension to users collection
+    match /users/{userId}/enrollments/{classId} {
+      // User can read their own enrollments
+      // Teachers can read enrollments for students in their classes
+      allow read: if isOwner(userId)
+                  || get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid;
+      
+      // Cloud Functions and class join handle writes
+      // Allow create when joining via class code
+      allow create: if isOwner(userId);
+      
+      // User can update their own enrollments
+      // Teachers can update enrollments for students in their classes (for status changes)
+      allow update: if isOwner(userId)
+                    || get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid;
+      
+      // User can delete their own enrollments (leaving a class)
+      // Teachers can delete enrollments for students in their classes (removing a student)
+      allow delete: if isOwner(userId)
+                    || get(/databases/$(database)/documents/classes/$(classId)).data.teacherId == request.auth.uid;
+    }
+
+    // --- USER MASTERY SUBCOLLECTION (under users) ---
+    match /users/{userId}/mastery/{skillId} {
+      // Users can read their own mastery
+      // Teachers can read mastery for students in their classes
+      allow read: if isOwner(userId)
+                  || (
+                       request.auth != null
+                       && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+                       && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher'
+                     );
+      
+      // Users can write their own mastery (or Cloud Functions)
+      allow create, update: if isOwner(userId);
+      allow delete: if isOwner(userId);
+    }
+
+    // --- USER RECOMMENDATIONS SUBCOLLECTION (under users) ---
+    match /users/{userId}/recommendations/{recId} {
+      // Users can read their own recommendations
+      allow read: if isOwner(userId);
+      
+      // Cloud Functions handle recommendation generation
+      allow create, update: if isOwner(userId);
+      allow delete: if isOwner(userId);
+    }
+
+    // --- CREATED STUDENT ACCOUNTS COLLECTION ---
+    // Tracks teacher-created student accounts until activated
+    match /createdStudentAccounts/{accountId} {
+      // Teachers can read accounts they created or accounts for classes they own
+      // Students can read their own account
+      allow read: if request.auth != null
+                  && (resource.data.createdByTeacherId == request.auth.uid
+                      || resource.data.studentUid == request.auth.uid
+                      // Allow class teacher to read accounts for their class
+                      || get(/databases/$(database)/documents/classes/$(resource.data.classId)).data.teacherId == request.auth.uid);
+      
+      // Teachers can create accounts (createdByTeacherId must be themselves)
+      allow create: if request.auth != null
+                    && request.resource.data.createdByTeacherId == request.auth.uid;
+      
+      // Teachers can update accounts they created
+      // Students can update their own record (mark as activated)
+      allow update: if request.auth != null
+                    && (resource.data.createdByTeacherId == request.auth.uid
+                        || resource.data.studentUid == request.auth.uid);
+      
+      // Teachers can delete accounts they created
+      // Students can delete their own record
+      allow delete: if request.auth != null
+                    && (resource.data.createdByTeacherId == request.auth.uid
+                        || resource.data.studentUid == request.auth.uid);
+    }
+
+    // --- EXERCISE METADATA COLLECTION ---
+    // Global read-only collection of exercise definitions
+    match /exercises/{exerciseId} {
+      // Anyone authenticated can read exercises
+      allow read: if request.auth != null;
+      
+      // Only admins/deployment can write
+      allow write: if false;
+    }
+
+    // --- SKILLS COLLECTION ---
+    // Global read-only collection of skill definitions
+    match /skills/{skillId} {
+      // Anyone authenticated can read skills
+      allow read: if request.auth != null;
+      
+      // Only admins/deployment can write
+      allow write: if false;
+    }
+  }
+}

@@ -1,0 +1,11 @@
+# Node modules
+node_modules/
+
+# Local Firebase config
+.secret.local
+
+# Logs
+*.log
+
+# Coverage
+coverage/

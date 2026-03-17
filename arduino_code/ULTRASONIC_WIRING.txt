@@ -1,0 +1,275 @@
+╔════════════════════════════════════════════════════════════════╗
+║     ULTRASONIC SENSORS WIRING - HC-SR04 (Temporary Setup)     ║
+╚════════════════════════════════════════════════════════════════╝
+
+HARDWARE:
+─────────
+• ESP32 Dev Module
+• 2× HC-SR04 Ultrasonic Distance Sensors
+• Breadboard
+• Jumper wires
+• USB cable
+
+
+COMPLETE WIRING DIAGRAM:
+════════════════════════
+
+                    ┌────────────────┐
+                    │   ESP32 Board  │
+                    │                │
+                    │    5V ●────────┼──┐ 5V Power (for sensors)
+                    │   GND ●────────┼──┤ Ground
+                    │                │  │
+                    │ GPIO25 ●───────┼──┤ Sensor1 TRIG
+                    │ GPIO26 ●───────┼──┤ Sensor1 ECHO
+                    │                │  │
+                    │ GPIO32 ●───────┼──┤ Sensor2 TRIG
+                    │ GPIO33 ●───────┼──┤ Sensor2 ECHO
+                    │                │  │
+                    │   USB ▓────────┼──┘ To Computer
+                    └────────────────┘
+
+
+    ┌──────────────────┐              ┌──────────────────┐
+    │  HC-SR04 #1      │              │  HC-SR04 #2      │
+    │  (LEFT Sensor)   │              │  (RIGHT Sensor)  │
+    ├──────────────────┤              ├──────────────────┤
+    │ VCC  ────────────┼──────────┐   │ VCC  ────────────┼──┐
+    │ TRIG ────────────┼────────┐ │   │ TRIG ────────────┼──┤
+    │ ECHO ────────────┼──────┐ │ │   │ ECHO ────────────┼──┤
+    │ GND  ────────────┼────┐ │ │ │   │ GND  ────────────┼──┤
+    └──────────────────┘    │ │ │ │   └──────────────────┘  │
+                            │ │ │ │                          │
+                            │ │ │ └──────────────────────────┘
+                            │ │ └── To 5V
+                            │ └──── To GND
+                            └────── To GPIO pins
+
+
+PIN CONNECTIONS TABLE:
+══════════════════════
+
+╔═══════════════╦════════════╦════════════╦════════════════════╗
+║ ESP32 Pin     ║ Sensor 1   ║ Sensor 2   ║ Notes              ║
+╠═══════════════╬════════════╬════════════╬════════════════════╣
+║ 5V            ║ VCC        ║ VCC        ║ Power (shared)     ║
+║ GND           ║ GND        ║ GND        ║ Ground (shared)    ║
+║ GPIO25        ║ TRIG       ║ -          ║ Sensor 1 trigger   ║
+║ GPIO26        ║ ECHO       ║ -          ║ Sensor 1 echo      ║
+║ GPIO32        ║ -          ║ TRIG       ║ Sensor 2 trigger   ║
+║ GPIO33        ║ -          ║ ECHO       ║ Sensor 2 echo      ║
+╚═══════════════╩════════════╩════════════╩════════════════════╝
+
+
+STEP-BY-STEP WIRING:
+════════════════════
+
+Power Rails Setup:
+  1. Connect ESP32 "5V" pin → Breadboard [+] rail (RED wire)
+  2. Connect ESP32 "GND" pin → Breadboard [-] rail (BLACK wire)
+
+Sensor 1 (Left):
+  1. Insert HC-SR04 #1 into breadboard
+  2. VCC  → [+] rail (5V)
+  3. GND  → [-] rail (Ground)
+  4. TRIG → ESP32 GPIO25
+  5. ECHO → ESP32 GPIO26
+
+Sensor 2 (Right):
+  1. Insert HC-SR04 #2 into breadboard (different area)
+  2. VCC  → [+] rail (5V)
+  3. GND  → [-] rail (Ground)
+  4. TRIG → ESP32 GPIO32
+  5. ECHO → ESP32 GPIO33
+
+
+HC-SR04 PIN LAYOUT:
+═══════════════════
+
+Front view of sensor (with "eyes" facing you):
+
+   ┌─────────────────────┐
+   │  ┌───┐      ┌───┐   │  ← Ultrasonic transducers ("eyes")
+   │  │ T │      │ R │   │     T = Transmitter
+   │  └───┘      └───┘   │     R = Receiver
+   │                     │
+   │   HC-SR04           │
+   │                     │
+   └─────────────────────┘
+    │  │  │  │
+    │  │  │  └─ GND   ─────→ To ESP32 GND
+    │  │  └──── ECHO  ─────→ To ESP32 GPIO (26 or 33)
+    │  └─────── TRIG  ─────→ To ESP32 GPIO (25 or 32)
+    └──────── VCC    ─────→ To ESP32 5V
+
+
+IMPORTANT NOTES:
+════════════════
+
+⚠️  POWER: HC-SR04 needs 5V (unlike TOF sensors!)
+    Connect VCC to ESP32 "5V" pin (NOT 3.3V!)
+    The 5V ECHO signal is safe for ESP32 GPIO input
+
+✓  NO PULL-UP RESISTORS NEEDED!
+    Ultrasonic sensors don't need pull-ups like I2C
+
+✓  SIMPLE WIRING!
+    Just 4 wires per sensor (VCC, GND, TRIG, ECHO)
+
+⚠️  SENSOR SPACING:
+    Keep sensors at least 5cm apart to avoid interference
+
+✓  RANGE: 2cm to 400cm per sensor
+    (Better range than TOF sensors!)
+
+
+BREADBOARD LAYOUT:
+══════════════════
+
+Power Rails:
+  [+] Rail ═══════════════════ Connect to ESP32 5V
+  [-] Rail ═══════════════════ Connect to ESP32 GND
+
+Sensor Placement:
+  Rows 5-10:   [HC-SR04 Sensor 1]
+    VCC  → [+] rail
+    TRIG → GPIO25
+    ECHO → GPIO26
+    GND  → [-] rail
+
+  Rows 15-20:  [HC-SR04 Sensor 2]
+    VCC  → [+] rail
+    TRIG → GPIO32
+    ECHO → GPIO33
+    GND  → [-] rail
+
+
+WIRING CHECKLIST:
+═════════════════
+
+Before powering on, verify:
+
+Sensor 1 (Left):
+  □ VCC connected to ESP32 5V
+  □ GND connected to ESP32 GND
+  □ TRIG connected to ESP32 GPIO25
+  □ ECHO connected to ESP32 GPIO26
+
+Sensor 2 (Right):
+  □ VCC connected to ESP32 5V
+  □ GND connected to ESP32 GND
+  □ TRIG connected to ESP32 GPIO32
+  □ ECHO connected to ESP32 GPIO33
+
+General:
+  □ All connections are FIRM
+  □ Sensors facing forward (not at each other!)
+  □ Sensors at least 5cm apart
+  □ USB cable ready
+
+
+TESTING PROCEDURE:
+══════════════════
+
+1. Double-check all wiring above
+2. Connect ESP32 to computer via USB
+3. Open Arduino IDE
+4. Load: ultrasonic_ble.ino
+5. Select Board: "ESP32 Dev Module"
+6. Select Port: Your COM port
+7. Click Upload
+8. Open Serial Monitor (115200 baud)
+
+Expected output:
+  ========================================
+  ESP32 Dual Ultrasonic + BLE for STEAMflow
+  ========================================
+  
+  Initializing ultrasonic sensors...
+  Testing Sensor 1 (TRIG=GPIO25, ECHO=GPIO26)... OK (245mm)
+  Testing Sensor 2 (TRIG=GPIO32, ECHO=GPIO33)... OK (312mm)
+  
+  ✓ Ultrasonic sensors initialized!
+  ✓ Range: 2cm to 400cm per sensor
+  
+  Initializing BLE...
+  BLE initialized and advertising!
+  Device Name: STEAMflow
+  
+  Setup complete! Waiting for connection...
+
+
+CONNECT TO APP:
+═══════════════
+
+1. Open STEAMflow Flutter app
+2. Enable Bluetooth
+3. Look for "STEAMflow" device
+4. Connect
+5. Should see real-time distance measurements!
+
+Data format is IDENTICAL to TOF sensors:
+  D1:xxx D2:yyy (in millimeters)
+  
+Your app will work WITHOUT ANY CHANGES! ✅
+
+
+TROUBLESHOOTING:
+════════════════
+
+"WARNING: No response (check wiring)":
+  → Check TRIG and ECHO pins are correct
+  → Verify sensor has power (5V)
+  → Try swapping TRIG/ECHO if accidentally reversed
+
+Readings stuck at 4000mm:
+  → Sensor facing wrong direction
+  → Nothing in range (>4m away)
+  → Check ECHO pin connection
+
+Readings are erratic:
+  → Sensors too close together (move apart)
+  → Sensors pointing at each other (face forward)
+  → Try adding delay(20) in loop instead of delay(10)
+
+
+ADVANTAGES vs TOF SENSORS:
+═══════════════════════════
+
+✓ Much simpler wiring (no I2C, no pull-ups!)
+✓ Cheaper ($2-3 per sensor vs $10-15)
+✓ Longer range (up to 4m vs 4m)
+✓ More robust (harder to damage)
+✓ Works with same app code!
+
+Disadvantages:
+  ⚠ Slightly slower response
+  ⚠ Wider beam angle (less precise)
+  ⚠ Sensitive to soft materials (curtains, foam)
+
+
+MOUNTING SUGGESTIONS:
+══════════════════════
+
+For best results:
+  • Mount sensors side-by-side, 10-15cm apart
+  • Point both sensors forward (same direction)
+  • Keep sensor "eyes" unobstructed
+  • Avoid pointing at soft/absorbing surfaces
+  • Keep away from moving objects (curtains, plants)
+
+
+PERFORMANCE SPECS:
+══════════════════
+
+Update Rate:        ~40-50 Hz (real-time!)
+Latency:            ~50ms total
+Range:              2cm to 400cm
+Accuracy:           ±3mm typically
+Beam Angle:         15° cone (wider than TOF)
+Works with app:     YES - no changes needed! ✅
+
+
+═══════════════════════════════════════════════════════════════
+        SIMPLE, NO PULL-UPS, WORKS IMMEDIATELY! 🚀
+═══════════════════════════════════════════════════════════════

@@ -1,0 +1,355 @@
+═══════════════════════════════════════════════════════════════
+    ULTRASONIC SENSORS + BLE TESTING GUIDE FOR STEAMflow
+═══════════════════════════════════════════════════════════════
+
+QUICK SUMMARY OF DATA FLOW:
+───────────────────────────
+
+1. HC-SR04 sensors measure distance in CM (0-400cm)
+2. ESP32 converts to MM (millimeters: 0-4000mm) 
+3. ESP32 sends: "D1:xxx D2:yyy\n" where xxx/yyy are MM
+4. Flutter app receives MM values
+5. Flutter app converts MM → CM (divide by 10)
+6. Tone mapping uses CM ranges (3-45cm)
+
+Example:
+  Sensor reads: 25cm
+  ESP32 sends: "D1:250 D2:300\n" (in mm)
+  App receives: D1:250 D2:300
+  App converts: 25.0cm, 30.0cm
+  Tone plays: F3 (left, 21-26.99cm), G4 (right, 27-32.99cm)
+
+
+═══════════════════════════════════════════════════════════════
+                    STEP-BY-STEP TESTING
+═══════════════════════════════════════════════════════════════
+
+STEP 1: UPLOAD AND TEST ARDUINO
+────────────────────────────────
+
+1. Wire sensors according to ULTRASONIC_WIRING.txt
+   ✓ Sensor 1: TRIG→GPIO25, ECHO→GPIO26
+   ✓ Sensor 2: TRIG→GPIO32, ECHO→GPIO33
+   ✓ Both sensors: VCC→5V, GND→GND
+
+2. Open Arduino IDE
+3. Load: ultrasonic_ble.ino
+4. Select Board: "ESP32 Dev Module"
+5. Select Port: Your COM port
+6. Click Upload
+
+7. Open Serial Monitor (115200 baud)
+
+Expected Output:
+  ========================================
+  ESP32 Dual Ultrasonic + BLE for STEAMflow
+  ========================================
+  
+  Initializing ultrasonic sensors...
+  Testing Sensor 1 (TRIG=GPIO25, ECHO=GPIO26)... OK (245mm)
+  Testing Sensor 2 (TRIG=GPIO32, ECHO=GPIO33)... OK (312mm)
+  
+  ✓ Ultrasonic sensors initialized!
+  ✓ Range: 2cm to 400cm per sensor
+  
+  Initializing BLE...
+  BLE initialized and advertising!
+  Device Name: STEAMflow
+  
+  Setup complete! Waiting for connection...
+
+✓ If you see this, Arduino is working!
+⚠ If "WARNING: No response", check wiring
+
+
+STEP 2: TEST WITHOUT BLE CONNECTION
+────────────────────────────────────
+
+Move your hand in front of each sensor and watch Serial Monitor:
+
+Expected Output (when NOT connected):
+  [Nothing - it only sends when connected]
+
+This is NORMAL! Data is only sent when app connects.
+
+
+STEP 3: CONNECT FLUTTER APP
+────────────────────────────
+
+1. Ensure Bluetooth is ON on your phone/computer
+2. Open STEAMflow Flutter app
+3. Tap "Connect Device" or scan button
+4. Look for "STEAMflow" in device list
+5. Tap to connect
+
+On Arduino Serial Monitor, you should see:
+  Client connected
+  Sent: D1:245 D2:312 mm
+  Sent: D1:243 D2:315 mm
+  Sent: D1:240 D2:318 mm
+  ...
+
+✓ If you see "Sent:" messages, BLE is working!
+
+
+STEP 4: VERIFY APP RECEIVES DATA
+─────────────────────────────────
+
+On Flutter app side, check the debug console (if running from IDE):
+
+Expected Output:
+  BLE Received: "D1:245 D2:312" -> Left: 24.5cm, Right: 31.2cm
+  BLE Received: "D1:243 D2:315" -> Left: 24.3cm, Right: 31.5cm
+  BLE Received: "D1:240 D2:318" -> Left: 24.0cm, Right: 31.8cm
+  ...
+
+✓ This confirms data is being received and converted correctly!
+
+
+STEP 5: TEST TONE PLAYBACK
+───────────────────────────
+
+Now test if tones play when you move objects:
+
+TONE MAPPING (Left Sensor D1):
+  3-9cm   → H3 (high note)
+  9-15cm  → A3
+  15-21cm → G3
+  21-27cm → F3
+  27-33cm → E3
+  33-39cm → D3
+  39-45cm → C3 (low note)
+
+TONE MAPPING (Right Sensor D2):
+  3-9cm   → C4 (low note)
+  9-15cm  → D4
+  15-21cm → E4
+  21-27cm → F4
+  27-33cm → G4
+  33-39cm → A4
+  39-45cm → H4 (high note)
+
+TEST PROCEDURE:
+1. Hold hand at ~10cm from LEFT sensor
+   → Should hear A3 tone
+   → Arduino shows: D1:100 (10cm = 100mm)
+   → App shows: 10.0cm
+
+2. Hold hand at ~20cm from RIGHT sensor
+   → Should hear E4 tone
+   → Arduino shows: D2:200 (20cm = 200mm)
+   → App shows: 20.0cm
+
+3. Move hands slowly closer/farther
+   → Tones should change smoothly
+   → No lag or delay
+
+✓ If tones play, EVERYTHING WORKS!
+
+
+═══════════════════════════════════════════════════════════════
+                      TROUBLESHOOTING
+═══════════════════════════════════════════════════════════════
+
+PROBLEM: "No response" warning during sensor test
+──────────────────────────────────────────────────
+CHECK:
+  □ Sensor has power (5V, not 3.3V!)
+  □ TRIG and ECHO pins are correct (not swapped)
+  □ Sensor is not damaged
+  □ Try swapping sensor to see if one is bad
+
+FIX:
+  - Double-check all 4 wires per sensor
+  - Verify GPIO pin numbers in code match wiring
+  - Try different GPIO pins if needed
+
+
+PROBLEM: Arduino connects but no "Sent:" messages
+──────────────────────────────────────────────────
+CHECK:
+  □ Serial Monitor shows "Client connected"
+  □ deviceConnected flag is true
+
+FIX:
+  - Disconnect and reconnect app
+  - Restart ESP32 (unplug USB, plug back in)
+  - Check if BLE connection actually succeeded
+
+
+PROBLEM: App doesn't show debug output
+───────────────────────────────────────
+CHECK:
+  □ Running app from IDE (not release build)
+  □ Debug console is visible
+  □ Print statements are enabled
+
+FIX:
+  - Run: flutter run (not flutter run --release)
+  - Check terminal/console for output
+  - Add print() statements in your code
+
+
+PROBLEM: Values received but no sound
+──────────────────────────────────────
+CHECK:
+  □ Distance is in 3-45cm range (30-450mm from Arduino)
+  □ Volume is not muted
+  □ Device audio is enabled
+  □ Audio permissions granted
+
+FIX:
+  - Check app debug shows: "Left: XX.Xcm, Right: XX.Xcm"
+  - If values are outside 3-45cm range, tones won't play
+  - Move objects to 10-30cm range for testing
+  - Check app volume slider is up
+  - Check device system volume
+
+
+PROBLEM: Readings are 4000mm (max value)
+─────────────────────────────────────────
+CAUSE: Nothing in range (too far or sensor blocked)
+
+FIX:
+  - Move hand within 50cm of sensor
+  - Check sensor is facing forward
+  - Verify sensor is not covered/blocked
+
+
+PROBLEM: Erratic readings (jumping values)
+───────────────────────────────────────────
+CAUSE: Sensor interference or reflection issues
+
+FIX:
+  - Keep sensors 10cm apart minimum
+  - Point sensors same direction (not at each other)
+  - Avoid soft materials (curtains, foam)
+  - Add delay(20) in loop() instead of delay(10)
+
+
+PROBLEM: BLE disconnects frequently
+────────────────────────────────────
+CHECK:
+  □ ESP32 is close to phone/computer (within 5m)
+  □ No metal obstacles between devices
+  □ ESP32 has stable power (good USB cable)
+
+FIX:
+  - Move devices closer together
+  - Use shorter, better quality USB cable
+  - Try different USB port
+  - Restart both ESP32 and app
+
+
+PROBLEM: Values seem wrong (too high/low)
+──────────────────────────────────────────
+CHECK CONVERSION:
+  - Arduino sends: 250mm
+  - App should show: 25.0cm
+  - If app shows 250cm, conversion is wrong!
+
+FIX:
+  - Verify code has: valueCm = valueMm / 10.0
+  - Check debug output format
+  - Re-upload Arduino code
+  - Restart Flutter app
+
+
+═══════════════════════════════════════════════════════════════
+                    MEASUREMENT VERIFICATION
+═══════════════════════════════════════════════════════════════
+
+Use a ruler to verify accuracy:
+
+TEST AT 10cm:
+  Arduino shows: D1:100 D2:100
+  App shows: Left: 10.0cm, Right: 10.0cm
+  Tone: A3 (left), D4 (right)
+
+TEST AT 20cm:
+  Arduino shows: D1:200 D2:200
+  App shows: Left: 20.0cm, Right: 20.0cm
+  Tone: G3 (left), E4 (right)
+
+TEST AT 30cm:
+  Arduino shows: D1:300 D2:300
+  App shows: Left: 30.0cm, Right: 30.0cm
+  Tone: E3 (left), G4 (right)
+
+If these match, everything is working correctly! ✅
+
+
+═══════════════════════════════════════════════════════════════
+                    PERFORMANCE EXPECTATIONS
+═══════════════════════════════════════════════════════════════
+
+Update Rate: 40-50 readings per second
+Latency: <50ms from movement to sound
+Range: 3cm to 45cm (for tone mapping)
+        2cm to 400cm (sensor max)
+Accuracy: ±3mm typically
+BLE Range: Up to 10m line-of-sight
+
+
+═══════════════════════════════════════════════════════════════
+                    DATA FORMAT REFERENCE
+═══════════════════════════════════════════════════════════════
+
+ARDUINO SENDS:
+  "D1:250 D2:300\n"
+  
+  D1:250 = Left sensor = 250mm = 25.0cm
+  D2:300 = Right sensor = 300mm = 30.0cm
+  \n = newline (end of packet)
+
+APP PARSES:
+  Raw: "D1:250 D2:300"
+  Split by space: ["D1:250", "D2:300"]
+  Parse D1: key=D1, value=250mm
+  Parse D2: key=D2, value=300mm
+  Convert: 250/10 = 25.0cm, 300/10 = 30.0cm
+
+TONE MAPPING:
+  25.0cm on Left (D1) → F3 (range 21-27cm)
+  30.0cm on Right (D2) → G4 (range 27-33cm)
+
+AUDIO PLAYS:
+  Left speaker/channel: F3 tone
+  Right speaker/channel: G4 tone
+
+
+═══════════════════════════════════════════════════════════════
+                    QUICK DEBUGGING CHECKLIST
+═══════════════════════════════════════════════════════════════
+
+Before asking for help, verify:
+
+Hardware:
+  □ Sensors wired correctly (check ULTRASONIC_WIRING.txt)
+  □ 5V power (not 3.3V!)
+  □ ESP32 appears in device list as "STEAMflow"
+  □ Serial Monitor shows "OK" for both sensors
+
+Arduino:
+  □ Serial Monitor shows "Client connected"
+  □ Serial Monitor shows "Sent: D1:xxx D2:yyy mm"
+  □ Values change when moving objects
+  □ Values are in mm (100-400 range for 10-40cm)
+
+Flutter App:
+  □ Debug console shows "BLE Received: ..."
+  □ Values converted to cm correctly (divided by 10)
+  □ Cm values are in 3-45 range
+  □ Volume slider is not at 0
+  □ Not muted
+
+If all above check out and still no sound:
+  → Check audio engine initialization
+  → Verify tone mapping is active
+  → Test with different instrument modes
+  → Check device audio permissions
+
+
+═══════════════════════════════════════════════════════════════
+           READY TO TEST! Follow steps 1-5 above 🚀
+═══════════════════════════════════════════════════════════════

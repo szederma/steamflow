@@ -1,0 +1,223 @@
+╔════════════════════════════════════════════════════════════════╗
+║          SIMPLE WIRING - NO BLE (Testing Only)                 ║
+╚════════════════════════════════════════════════════════════════╝
+
+WHAT YOU NEED:
+──────────────
+• ESP32 Dev Module
+• 2× TOF400C-VL53L1X sensors
+• 2× 5.1kΩ resistors (for pull-ups)
+• Breadboard
+• Jumper wires
+• USB cable
+
+
+COMPLETE WIRING DIAGRAM:
+════════════════════════
+
+                    ┌────────────────┐
+                    │   ESP32 Board  │
+                    │                │
+    Pull-up         │   3V3 ●────────┼──┐ 3.3V Power Rail
+    Resistors:      │                │  │
+                    │   GND ●────────┼──┤ Ground Rail
+    ┌─[5.1kΩ]──3V3 │                │  │
+    │               │  GPIO21 ●──────┼──┤ SDA (shared)
+    └──→ SDA       │                │  │
+                    │  GPIO22 ●──────┼──┤ SCL (shared)
+    ┌─[5.1kΩ]──3V3 │                │  │
+    │               │  GPIO25 ●──────┼──┤ XSHUT1
+    └──→ SCL       │                │  │
+                    │  GPIO26 ●──────┼──┤ XSHUT2
+                    │                │  │
+                    │   USB ▓────────┼──┘ To Computer
+                    └────────────────┘
+
+
+    ┌──────────────────┐              ┌──────────────────┐
+    │   TOF SENSOR 1   │              │   TOF SENSOR 2   │
+    │     (LEFT)       │              │    (RIGHT)       │
+    ├──────────────────┤              ├──────────────────┤
+    │ VCC  ────────────┼──────────┐   │ VCC  ────────────┼──┐
+    │ GND  ────────────┼────────┐ │   │ GND  ────────────┼──┤
+    │ SDA  ────────────┼──────┐ │ │   │ SDA  ────────────┼──┤
+    │ SCL  ────────────┼────┐ │ │ │   │ SCL  ────────────┼──┤
+    │ XSHUT ───────────┼──┐ │ │ │ │   │ XSHUT ───────────┼──┤
+    │ GPIO (not used)  │  │ │ │ │ │   │ GPIO (not used)  │  │
+    └──────────────────┘  │ │ │ │ │   └──────────────────┘  │
+                          │ │ │ │ │                          │
+                          │ │ │ │ └──────────────────────────┘
+                          │ │ │ └── To 3V3 (power rail)
+                          │ │ └──── To GND (ground rail)
+                          │ └────── To SDA (with pull-up)
+                          └──────── To XSHUT pins
+
+
+BREADBOARD LAYOUT:
+══════════════════
+
+Power Rails (on side of breadboard):
+  [+] Rail ═══════════════════ Connect to ESP32 3V3
+  [-] Rail ═══════════════════ Connect to ESP32 GND
+
+
+Row Layout:
+  Row 1-2:   [5.1kΩ Pull-up Resistor] → 3V3 to SDA
+  Row 3-4:   [5.1kΩ Pull-up Resistor] → 3V3 to SCL
+  
+  Row 6-11:  [TOF Sensor 1 Board]
+    Pin 1: VCC   → [+] Power Rail
+    Pin 2: GND   → [-] Ground Rail
+    Pin 3: SDA   → Row 1 (pull-up) & GPIO21
+    Pin 4: SCL   → Row 3 (pull-up) & GPIO22
+    Pin 5: XSHUT → GPIO25
+    Pin 6: GPIO  → (leave unconnected)
+  
+  Row 13-18: [TOF Sensor 2 Board]
+    Pin 1: VCC   → [+] Power Rail
+    Pin 2: GND   → [-] Ground Rail
+    Pin 3: SDA   → Row 1 (pull-up) & GPIO21 (SHARED!)
+    Pin 4: SCL   → Row 3 (pull-up) & GPIO22 (SHARED!)
+    Pin 5: XSHUT → GPIO26
+    Pin 6: GPIO  → (leave unconnected)
+
+
+STEP-BY-STEP WIRING:
+════════════════════
+
+Step 1: Power Rails
+  1. Connect ESP32 "3V3" pin → Breadboard [+] rail (RED wire)
+  2. Connect ESP32 "GND" pin → Breadboard [-] rail (BLACK wire)
+
+Step 2: Pull-Up Resistors (IMPORTANT!)
+  1. Insert 5.1kΩ resistor:
+     - One end to [+] rail (3.3V)
+     - Other end to a new row (this becomes SDA connection point)
+  
+  2. Insert another 5.1kΩ resistor:
+     - One end to [+] rail (3.3V)
+     - Other end to a new row (this becomes SCL connection point)
+
+Step 3: Sensor 1 (Left)
+  1. Insert Sensor 1 into breadboard
+  2. VCC   → [+] rail
+  3. GND   → [-] rail
+  4. SDA   → Same row as SDA pull-up resistor
+  5. SCL   → Same row as SCL pull-up resistor
+  6. XSHUT → GPIO25 on ESP32
+  7. GPIO  → Leave unconnected
+
+Step 4: Sensor 2 (Right)
+  1. Insert Sensor 2 into breadboard (different area)
+  2. VCC   → [+] rail
+  3. GND   → [-] rail
+  4. SDA   → Same row as SDA pull-up resistor (SHARED with Sensor 1)
+  5. SCL   → Same row as SCL pull-up resistor (SHARED with Sensor 1)
+  6. XSHUT → GPIO26 on ESP32
+  7. GPIO  → Leave unconnected
+
+Step 5: Connect ESP32 to Breadboard
+  1. ESP32 GPIO21 → SDA row (where pull-up resistor connects)
+  2. ESP32 GPIO22 → SCL row (where pull-up resistor connects)
+  3. ESP32 GPIO25 → Sensor 1 XSHUT
+  4. ESP32 GPIO26 → Sensor 2 XSHUT
+
+
+PIN SUMMARY TABLE:
+══════════════════
+
+╔═══════════════╦════════════╦════════════╦════════════════════╗
+║ ESP32 Pin     ║ Sensor 1   ║ Sensor 2   ║ Notes              ║
+╠═══════════════╬════════════╬════════════╬════════════════════╣
+║ 3V3 (3.3V)    ║ VCC        ║ VCC        ║ Power (shared)     ║
+║ GND           ║ GND        ║ GND        ║ Ground (shared)    ║
+║ GPIO21 (SDA)  ║ SDA        ║ SDA        ║ Data (shared)      ║
+║ GPIO22 (SCL)  ║ SCL        ║ SCL        ║ Clock (shared)     ║
+║ GPIO25        ║ XSHUT      ║ -          ║ Sensor 1 only      ║
+║ GPIO26        ║ -          ║ XSHUT      ║ Sensor 2 only      ║
+╚═══════════════╩════════════╩════════════╩════════════════════╝
+
+
+PULL-UP RESISTOR CONNECTIONS:
+══════════════════════════════
+
+SDA Pull-up:
+    ESP32 3V3 ──┬── [5.1kΩ Resistor] ──┬── ESP32 GPIO21
+                                        ├── Sensor 1 SDA
+                                        └── Sensor 2 SDA
+
+SCL Pull-up:
+    ESP32 3V3 ──┬── [5.1kΩ Resistor] ──┬── ESP32 GPIO22
+                                        ├── Sensor 1 SCL
+                                        └── Sensor 2 SCL
+
+
+CHECKLIST BEFORE POWERING ON:
+══════════════════════════════
+
+□ Both sensors VCC connected to ESP32 3V3 (NOT 5V!)
+□ Both sensors GND connected to ESP32 GND
+□ Both sensors SDA connected together to GPIO21
+□ Both sensors SCL connected together to GPIO22
+□ 5.1kΩ resistor from 3V3 to SDA line
+□ 5.1kΩ resistor from 3V3 to SCL line
+□ Sensor 1 XSHUT connected to GPIO25
+□ Sensor 2 XSHUT connected to GPIO26
+□ All connections are FIRM (not loose)
+□ No short circuits visible
+□ USB cable ready to connect
+
+
+WHAT TO DO NEXT:
+════════════════
+
+1. Double-check all wiring above
+2. Connect ESP32 to computer via USB
+3. Open Arduino IDE
+4. Load: simple_test_no_ble.ino
+5. Select Board: "ESP32 Dev Module"
+6. Select Port: Your COM port
+7. Click Upload
+8. Open Serial Monitor (115200 baud)
+9. You should see:
+
+   ✓ Both sensors initialized!
+   
+   Sensor1: 245mm (24.5cm)  |  Sensor2: 312mm (31.2cm)
+   Sensor1: 248mm (24.8cm)  |  Sensor2: 315mm (31.5cm)
+   Sensor1: 251mm (25.1cm)  |  Sensor2: 318mm (31.8cm)
+   
+   (Updates 20 times per second)
+
+
+TROUBLESHOOTING:
+════════════════
+
+If "Sensor 1 not detected":
+  → Check Sensor 1 wiring
+  → Verify power is 3.3V
+  → Check pull-up resistors are installed
+
+If "Sensor 2 not detected":
+  → Try without Sensor 2 first
+  → Check Sensor 2 XSHUT connection
+  → Verify SDA/SCL are shared properly
+
+If values are stuck or frozen:
+  → Check pull-up resistors
+  → Try shorter wires
+  → Reduce I2C speed in code
+
+
+AFTER IT WORKS:
+═══════════════
+
+Once both sensors work reliably:
+  → Upload tof_sensors_ble.ino for BLE functionality
+  → Connect from STEAMflow app
+  → Enjoy real-time distance sensing!
+
+
+═══════════════════════════════════════════════════════════════
+                 SIMPLE, NO BLE, JUST TESTING!
+═══════════════════════════════════════════════════════════════

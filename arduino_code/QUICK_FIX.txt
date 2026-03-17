@@ -1,0 +1,193 @@
+╔════════════════════════════════════════════════════════════════╗
+║            I2C NACK ERROR - QUICK FIX GUIDE                    ║
+╚════════════════════════════════════════════════════════════════╝
+
+YOUR ERROR:
+  E (54059) i2c.master: I2C hardware NACK detected
+  
+MEANING:
+  ESP32 is trying to talk to sensors, but sensors don't respond.
+  This is a WIRING/HARDWARE problem, not software!
+
+┌────────────────────────────────────────────────────────────────┐
+│ STEP 1: UPLOAD I2C SCANNER (Diagnose the Problem)             │
+└────────────────────────────────────────────────────────────────┘
+
+1. Open: arduino_code/i2c_scanner_test.ino
+2. Upload to ESP32
+3. Open Serial Monitor (115200 baud)
+4. Read the results
+
+Expected GOOD result:
+  ✓ Device found at 0x29 (VL53L1X TOF sensor)
+
+If you see this: Your wiring is OK, problem is software/init.
+If you see nothing: Your wiring has a problem - see below!
+
+
+┌────────────────────────────────────────────────────────────────┐
+│ STEP 2: CHECK POWER (MOST COMMON ISSUE!)                      │
+└────────────────────────────────────────────────────────────────┘
+
+⚠️  CRITICAL: Sensors need 3.3V, NOT 5V!
+
+Use multimeter:
+1. Set to DC voltage mode
+2. Measure at sensor VCC pin
+3. Should read: 3.3V (±0.2V)
+
+If reading 5V:    WRONG! Change to 3.3V immediately!
+If reading 0V:    No power - check connections
+If reading 3.3V:  Power is good ✓
+
+
+┌────────────────────────────────────────────────────────────────┐
+│ STEP 3: ADD PULL-UP RESISTORS (Fixes 90% of remaining issues) │
+└────────────────────────────────────────────────────────────────┘
+
+I2C bus REQUIRES pull-up resistors!
+
+You need:
+  - Two 4.7kΩ resistors
+  - Connect as shown:
+
+       3.3V                     3.3V
+        │                        │
+      ┌─┴─┐                    ┌─┴─┐
+      │4.7│ kΩ                 │4.7│ kΩ
+      │kΩ │                    │kΩ │
+      └─┬─┘                    └─┬─┘
+        │                        │
+       SDA (GPIO21)             SCL (GPIO22)
+        │                        │
+    To sensors                To sensors
+
+WITHOUT pull-ups: I2C will NOT work reliably!
+WITH pull-ups: I2C works perfectly!
+
+
+┌────────────────────────────────────────────────────────────────┐
+│ STEP 4: VERIFY WIRING                                          │
+└────────────────────────────────────────────────────────────────┘
+
+Check each connection (use multimeter continuity test):
+
+Sensor 1:
+  □ VCC   → ESP32 3.3V ✓
+  □ GND   → ESP32 GND ✓
+  □ SDA   → ESP32 GPIO21 ✓
+  □ SCL   → ESP32 GPIO22 ✓
+  □ XSHUT → ESP32 GPIO25 ✓
+
+Sensor 2:
+  □ VCC   → ESP32 3.3V ✓
+  □ GND   → ESP32 GND ✓
+  □ SDA   → ESP32 GPIO21 (shared with Sensor 1) ✓
+  □ SCL   → ESP32 GPIO22 (shared with Sensor 1) ✓
+  □ XSHUT → ESP32 GPIO26 ✓
+
+All connections must be FIRM (not loose)!
+
+
+┌────────────────────────────────────────────────────────────────┐
+│ STEP 5: TEST WITH ONE SENSOR ONLY (Simplify)                  │
+└────────────────────────────────────────────────────────────────┘
+
+Disconnect Sensor 2 completely.
+Test with ONLY Sensor 1:
+
+Connections:
+  Sensor 1 VCC   → 3.3V
+  Sensor 1 GND   → GND
+  Sensor 1 SDA   → GPIO21
+  Sensor 1 SCL   → GPIO22
+  Sensor 1 XSHUT → GPIO25
+
+Leave GPIO26 and Sensor 2 disconnected.
+
+Upload i2c_scanner_test.ino again.
+Should see: ✓ Device found at 0x29
+
+If it works with one sensor:
+  → Add Sensor 2 back gradually
+  → Problem was likely a bad connection on Sensor 2
+
+
+┌────────────────────────────────────────────────────────────────┐
+│ STEP 6: RE-UPLOAD MAIN CODE                                   │
+└────────────────────────────────────────────────────────────────┘
+
+After fixing wiring:
+
+1. Open: arduino_code/tof_sensors_ble.ino
+2. Upload to ESP32
+3. Should now see:
+
+   ✓ Initializing Sensor 1... OK (Address: 0x30)
+   ✓ Initializing Sensor 2... OK (Address: 0x31)
+   ✓ Both sensors initialized successfully!
+
+
+╔════════════════════════════════════════════════════════════════╗
+║                    MOST LIKELY FIXES                           ║
+╚════════════════════════════════════════════════════════════════╝
+
+Fix Priority (try in order):
+
+1. ADD PULL-UP RESISTORS ← Fixes 90% of issues!
+   4.7kΩ on SDA and SCL lines
+
+2. CHECK POWER VOLTAGE
+   Must be 3.3V, not 5V
+
+3. TEST ONE SENSOR ONLY
+   Rule out multi-sensor issues
+
+4. CHECK ALL CONNECTIONS
+   Firm, not loose
+
+5. SHORTER WIRES
+   Keep I2C wires < 15cm
+
+
+╔════════════════════════════════════════════════════════════════╗
+║                    SHOPPING LIST                               ║
+╚════════════════════════════════════════════════════════════════╝
+
+If you don't have pull-up resistors:
+
+Buy from any electronics store:
+  - 2× 4.7kΩ resistors (1/4 watt)
+  - Or use 4.7kΩ to 10kΩ range (any works)
+  
+Cost: < $1
+
+These are ESSENTIAL for reliable I2C!
+
+
+╔════════════════════════════════════════════════════════════════╗
+║                    SUCCESS CRITERIA                            ║
+╚════════════════════════════════════════════════════════════════╝
+
+You've fixed it when you see:
+
+I2C Scanner output:
+  ✓ Device found at 0x29
+
+Main code output:
+  ✓ Initializing Sensor 1... OK (Address: 0x30)
+  ✓ Initializing Sensor 2... OK (Address: 0x31)
+  ✓ Both sensors initialized successfully!
+  ✓ BLE initialized and advertising!
+  
+Then your system is WORKING! ✅
+
+
+═══════════════════════════════════════════════════════════════
+              NEED MORE HELP?
+═══════════════════════════════════════════════════════════════
+
+Read the detailed guide:
+  → arduino_code/I2C_TROUBLESHOOTING.md
+
+Most issues are fixed by adding pull-up resistors! 🔧

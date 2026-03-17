@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "516004125370",
+    "project_id": "steamflowapp",
+    "storage_bucket": "steamflowapp.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:516004125370:android:debf2b8fb84cd2ec778083",
+        "android_client_info": {
+          "package_name": "com.example.steamflow"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBkBRVV2ZrDAdJniQW2tIAlkNGosxu8CfI"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
